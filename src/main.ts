@@ -3,6 +3,8 @@ import { diffId, isDiff, keep, owner as ownerOf } from "./diff";
 import { escapePath, pathsFromUris, safeName } from "./drop";
 import { move, neighbor, panes as paneIds, remove, setRatio, split, swap, type Node, type Side, type Tree } from "./layout";
 import * as panes from "./panes";
+import { createOffice, initOfficeResize } from "./office";
+import { createInspector } from "./subagents";
 import { openPicker } from "./picker";
 import * as sidebar from "./sidebar";
 import { join, moveSpace, place, without } from "./spaces";
@@ -21,6 +23,29 @@ import type { Chat } from "./api";
 const list = document.getElementById("list")!;
 const host = document.getElementById("terms")!;
 const empty = document.getElementById("empty")!;
+const office = document.getElementById("office")!;
+const officeButton = document.getElementById("officebtn")!;
+const inspector = createInspector(document.getElementById("agent-log")!, host, api.subagentLog, () => {
+  refocus();
+  markRead(focusId);
+});
+const studio = createOffice(office, {
+  screen: terms.screenText,
+  refocus: () => refocus(),
+  select: (id) => void show(id),
+  join: joinSpace,
+  rename: (id, name) => void api.rename(id, name).catch(report),
+  fork: (id) => { void show(id); void forkSession(id); },
+  detach: (id) => void popOutWindow(id),
+}, inspector.show, async (id, agent) => {
+  const lines = await api.subagentLog(id, agent);
+  return lines.find((line) => line.label === "Parent")?.text.trim().split("\n")[0].slice(0, 160);
+});
+initOfficeResize(office, document.getElementById("office-divider")!);
+let officeOpen = false;
+let officeSidebar = false;
+let rail = false;
+const sideButton = document.getElementById("side")!;
 
 /** A session's own window (dragged out of the main one) shows just that session. */
 const solo: string | null = (window as unknown as { __PETRAMUX_SESSION__?: string }).__PETRAMUX_SESSION__ ?? null;
@@ -54,7 +79,7 @@ const byId = (id: string | null) => views.find((v) => v.id === id);
 const parentOf = (id: string) => byId(id)?.parent;
 /** The session a pane belongs to: itself, or the session of a diff pane. */
 const owner = (id: string | null) => (id ? ownerOf(id) : "");
-const looking = (id: string) => document.hasFocus() && owner(focusId) === id;
+const looking = (id: string) => document.hasFocus() && !inspector.open && owner(focusId) === id;
 
 /** Finished or waiting while you weren't looking: marked until you focus it. */
 function track(prev: View | undefined, v: View) {
@@ -64,12 +89,29 @@ function track(prev: View | undefined, v: View) {
 }
 
 function markRead(id: string | null) {
-  if (id && document.hasFocus() && unread.delete(owner(id))) drawSidebar();
+  if (id && !inspector.open && document.hasFocus() && unread.delete(owner(id))) drawSidebar();
+}
+
+function syncSidebar() {
+  const hidden = officeOpen && !officeSidebar;
+  const collapsed = !officeOpen && rail;
+  document.body.classList.toggle("office-only", hidden);
+  document.body.classList.toggle("rail", collapsed);
+  const action = officeOpen ? (hidden ? "Show" : "Hide") : (collapsed ? "Expand" : "Collapse");
+  sideButton.title = `${action} the sidebar (⌘B)`;
+  sideButton.setAttribute("aria-label", sideButton.title);
+  sideButton.setAttribute("aria-expanded", String(!hidden && !collapsed));
+}
+
+function toggleSidebar() {
+  if (!officeOpen) return setRail(!rail);
+  officeSidebar = !officeSidebar;
+  syncSidebar();
 }
 
 function setRail(on: boolean) {
-  document.body.classList.toggle("rail", on);
-  document.getElementById("side")!.title = `${on ? "Expand" : "Collapse"} the sidebar (⌘B)`;
+  rail = on;
+  syncSidebar();
   try {
     localStorage.setItem("roost.rail", on ? "1" : "0");
   } catch {
@@ -91,7 +133,7 @@ let saveTimer: number | undefined;
 function persist() {
   if (solo) return; // the main window's layout is the one kept
   clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => void api.saveLayout({ spaces, popped: [...popped] }, focusId).catch(report), 300);
+  saveTimer = window.setTimeout(() => void api.saveLayout({ spaces, popped: [...popped], office: officeOpen }, focusId).catch(report), 300);
 }
 
 /** Where the main window puts sessions: all but those in windows of their own. */
@@ -218,8 +260,15 @@ function toggleChat(open?: boolean) {
 function drawSidebar() {
   drawTop();
   drawChat();
+  inspector.update(views);
+  const members = groups();
+  const names = spaces.map((t) => chatOf(t)?.name);
+  if (!office.hidden) {
+    const teams = members.map((ids, i) => ({ ids, name: names[i] ? chatpanel.tag(names[i]!) : `Workspace ${i + 1}` }));
+    studio.render(views, owner(focusId), unread, popped, teams);
+  }
   if (list.querySelector(".rename")) return; // never wipe a rename in progress
-  sidebar.render(list, views, groups(), spaces.indexOf(tree!), owner(focusId), unread, [...popped].map(byId).filter((v): v is View => !!v), {
+  sidebar.render(list, views, members, spaces.indexOf(tree!), owner(focusId), unread, [...popped].map(byId).filter((v): v is View => !!v), {
     focusWindow: (id) => void api.focusWindow(id),
     dragEnd,
     select: (id) => void show(id),
@@ -232,11 +281,11 @@ function drawSidebar() {
       drawSidebar();
       persist();
     },
-  }, spaces.map((t) => chatOf(t)?.name));
+  }, names);
 }
 
 function drawEmpty() {
-  empty.hidden = tree !== null;
+  empty.hidden = focusId !== null;
   empty.textContent = claudeFound
     ? "Press ⌘N to start a session."
     : "Claude Code not found: terminals work, `claude` won't. Install it, or set ROOST_CLAUDE_BIN.";
@@ -259,28 +308,46 @@ function setTree(t: Tree, focus: string | null) {
 function showSpace(i: number, focus: string | null) {
   tree = spaces[i] ?? null;
   draw(focus);
-  for (const id of paneIds(tree)) if (!isDiff(id)) void api.select(id).catch(report);
+}
+
+function toggleOffice() {
+  officeOpen = !officeOpen;
+  officeSidebar = false;
+  zoomed = null;
+  draw(focusId);
+}
+
+function wake(id: string) {
+  if (byId(id)?.status === "asleep") void api.select(id).catch(report);
 }
 
 /** Render the workspace on screen, redraw the sidebar, focus, save. */
 function draw(focus: string | null) {
+  if (focus !== focusId || !officeOpen || zoomed) inspector.close();
   const ids = paneIds(tree);
   focusId = focus && ids.includes(focus) ? focus : (ids[0] ?? null);
   if (zoomed !== focusId) zoomed = null; // another pane (or workspace) took the focus
   host.classList.toggle("zoomed", zoomed !== null);
-  panes.render(host, zoomed ? { pane: zoomed } : tree, focusId, views, shell, hooks);
+  office.hidden = !officeOpen || !!zoomed;
+  officeButton.setAttribute("aria-pressed", String(officeOpen));
+  syncSidebar();
+  const visible = zoomed ? { pane: zoomed } : tree;
+  panes.render(host, visible, focusId, views, shell, hooks);
+  // Only wake restored sessions that are actually on screen.
+  for (const id of paneIds(visible)) wake(id);
   drawEmpty();
   drawSidebar();
-  if (focusId) terms.focus(focusId);
+  if (focusId && !inspector.open) terms.focus(focusId);
   persist();
   markRead(focusId);
 }
 
 function focusPane(id: string) {
   if (focusId === id) return;
-  if (zoomed) return draw(id); // the zoomed pane makes way for the whole workspace
+  if (zoomed) return draw(id);
   focusId = id;
   panes.setFocus(id);
+  wake(id);
   terms.focus(id);
   drawSidebar();
   persist();
@@ -289,16 +356,15 @@ function focusPane(id: string) {
 
 /** Focus the session's pane, switching to its workspace (one of its own if it has none). */
 async function show(id: string) {
+  inspector.close();
   if (popped.has(id)) return void api.focusWindow(id); // in a window of its own
-  if (paneIds(tree).includes(id)) focusPane(id);
+  if (focusId === id) {
+    terms.focus(id);
+    wake(id);
+  } else if (paneIds(tree).includes(id)) focusPane(id);
   else {
     if (spaceOf(id) < 0) spaces.push({ pane: id });
-    showSpace(spaceOf(id), id);
-  }
-  try {
-    await api.select(id);
-  } catch (e) {
-    report(e);
+    return showSpace(spaceOf(id), id);
   }
 }
 
@@ -538,7 +604,7 @@ function jump(order: string[], status: Status = "needs_you") {
 
 /** ⌘⇧↩: the focused pane fills the window, or the workspace comes back. */
 function toggleZoom() {
-  if (!focusId || paneIds(tree).length < 2) return;
+  if (!focusId || (!officeOpen && paneIds(tree).length < 2)) return;
   zoomed = zoomed ? null : focusId;
   draw(focusId);
 }
@@ -569,11 +635,14 @@ function openCommands() {
 /** Edit in place: in the pane header when given, else in the sidebar row. */
 function renameRow(id: string | null, inHeader?: HTMLElement) {
   const v = byId(id);
-  const nameEl = inHeader ?? (id ? list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"] .name`) : null);
+  if (!id) return;
+  const nameEl = inHeader ?? (list.offsetWidth
+    ? list.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"] .name`)
+    : host.querySelector<HTMLElement>(`.pane[data-id="${CSS.escape(id)}"] .ph .name`));
   if (v && nameEl) sidebar.startRename(nameEl, v, (rid, name) => void api.rename(rid, name).catch(report));
 }
 
-const overlayOpen = () => document.querySelector(".overlay") !== null;
+const overlayOpen = () => document.querySelector(".overlay, .studio-dialog[open]") !== null;
 
 /** Every app shortcut: run from here, and listed in Settings → Keyboard Shortcuts. */
 const k = (key: string | string[], label: string, group: string, run: (e: KeyboardEvent) => void, more: Partial<Chord> = {}): Command => ({
@@ -614,7 +683,8 @@ const commands: Command[] = [
     }, { code: /^Digit[1-9]$/ }),
     keys: "⌘1…9",
   },
-  { ...k("b", "Collapse or expand the sidebar", "View", () => setRail(!document.body.classList.contains("rail"))), keys: "⌘B" },
+  { ...k("b", "Toggle the sidebar", "View", toggleSidebar), keys: "⌘B" },
+  { ...k("a", "Toggle the agent office", "View", () => toggleOffice(), { shift: true }), keys: "⌘⇧A" },
   // by the key's place: ⌥T types a character (†), so its letter never comes through
   { ...k("", "Choose a theme", "View", () => openThemes(), { alt: true, code: /^KeyT$/ }), keys: "⌥⌘T" },
   { ...k(["=", "+"], "Bigger text", "View", () => themes.zoom(1), { shift: null }), keys: "⌘=" },
@@ -630,7 +700,17 @@ const commands: Command[] = [
 /** In a session's own window: what applies to that one pane (⌘W closes the window). */
 const SOLO = new Set(["⌘F", "⌘K", "⌘G", "⌘=", "⌘-", "⌘0", "⌥⌘T", "⌘,", "⌘/", "⌘⇧↩"]);
 window.addEventListener("keydown", (e) => {
+  if (e.target instanceof Element && e.target.closest("#office :is(textarea,input,select)")) return;
+  if (inspector.open && !overlayOpen() && (e.key === "Escape" || (e.metaKey && e.key.toLowerCase() === "w"))) {
+    e.preventDefault();
+    inspector.close();
+    return;
+  }
   if (!e.metaKey || overlayOpen()) return;
+  if (inspector.open && ["k", "f"].includes(e.key.toLowerCase()) && !e.shiftKey) {
+    e.preventDefault(); // the terminal behind the transcript must not be cleared or searched
+    return;
+  }
   if (solo && e.key.toLowerCase() === "w" && !e.shiftKey && !e.altKey) {
     e.preventDefault();
     return void api.closeWindow(solo); // back to the main window, still running
@@ -650,7 +730,7 @@ function openSettings(section: Section = "general") {
     {
       settings,
       commands,
-      rail: document.body.classList.contains("rail"),
+      rail,
       setRail,
       change: (s) => {
         settings = s;
@@ -723,10 +803,18 @@ async function restart() {
 updateButton.onclick = () => void restart();
 document.getElementById("search")!.onclick = () => openCommands();
 document.getElementById("gear")!.onclick = () => openSettings();
-document.getElementById("side")!.onclick = () => setRail(!document.body.classList.contains("rail"));
+sideButton.onclick = toggleSidebar;
 document.getElementById("chatbtn")!.onclick = () => toggleChat();
+officeButton.onclick = toggleOffice;
 chatpanel.init(() => toggleChat(false));
-void api.onChatMessage((m) => chatpanel.message(m));
+if (!solo) {
+  void api.onOfficeCue(studio.cue);
+  void api.onOfficeActivity(studio.activity);
+}
+void api.onChatMessage((m) => {
+  chatpanel.message(m);
+  studio.message(m, chats.find(c => c.id === m.chat));
+});
 void api.onChats((c) => {
   chats = c;
   drawSidebar();
@@ -757,7 +845,8 @@ if (solo) {
   showSpace(0, solo);
 } else {
   // Roost before workspaces saved one layout; it becomes the first workspace.
-  const saved = boot.layout as { spaces?: Tree[]; popped?: string[] } | Tree;
+  const saved = boot.layout as { spaces?: Tree[]; popped?: string[]; office?: boolean } | Tree;
+  officeOpen = !!(saved && "office" in saved && saved.office);
   const raw = saved && "spaces" in saved ? (saved.spaces ?? []) : [saved as Tree];
   const kept = saved && "spaces" in saved ? (saved.popped ?? []) : [];
   for (const id of kept) if (byId(id)) popped.add(id);

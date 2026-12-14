@@ -14,6 +14,57 @@ updates.
 - **Status at a glance.** A dot per session: working, needs you, done. A one-line note says
   what Claude is doing or asking. A notification when a session needs you or finishes, and
   ⌘J jumps to the next one that needs you.
+- **Agent office.** Click **Office** or press ⌘⇧A to see a pixel-art desk for every session
+  across workspaces. Hover for the latest activity, then click to type in that session's
+  terminal. Green bars mean working, a pause symbol means idle, and Zz means asleep.
+  A question mark means it needs you. A check marks an unread finish. Desks marked ↗
+  bring their own window forward. Office hides the sidebar and keeps the workspace’s
+  terminal splits visible. Press ⌘B to bring the sidebar back. Drag the divider to
+  resize the office, or double-click it to reset its width. The floor fits desks,
+  helpers and furniture to the available space. Auto columns let the room use
+  extra columns before shrinking desks. Very crowded rooms still scroll.
+  Sessions in one workspace share a named table. A light moves between paired monitors
+  while both sessions are working. Drag characters or use ⌥← and ⌥→ to reorder seats
+  within a table. Moving a session past another workspace moves its whole table.
+  Drop on **+ Join** to move just that session into the other workspace. Drag the
+  office divider all the way left for a compact character strip.
+- **Inside the office.** Click **Needs you** to see pending prompts across workspaces,
+  oldest first. Click a prompt to open its terminal. When no one is waiting, the same
+  button shows session activity. Right-click a character to change its outfit, desk,
+  personality or favorite drink, rename the session, fork it or pop it out.
+- **Sofa breaks.** Idle characters sometimes stretch their legs or sit on a free sofa.
+  These visits never send messages. Drag a working or idle Claude session onto a
+  highlighted sofa to send “Please take a break at a safe stopping point and wait for
+  my next message.” A temporary sofa appears during the drag if there’s no free sofa
+  in view. Claude decides when to stop. Clicking the desk brings the character back
+  and opens the terminal, where you can ask Claude to resume.
+- **Customize.** Preview a theme, lighting and weather in the room, or turn on **Pause
+  motion**. Switch to **Layout** to drag furniture and tables around the room. Click
+  an item to add it, then use the arrows to move it. **Auto decor** fills gaps around
+  your furniture. **Undo** reverses a change, **Done** saves and **Cancel** discards
+  the preview. Each completed turn earns a coin. Removing furniture refunds its cost.
+  Drag the coffee machine, plant and cat to swap their places. Click the machine for
+  coffee or the cat for a heart.
+- **Live reactions.** Claude hooks trigger coding, thinking, and test animations. Test
+  reactions cover recognized foreground commands such as `bun test`, `cargo test`
+  and `pytest`. They reflect the tool outcome. Piped commands, scripts that wrap
+  other commands, and tests run outside Claude may have no reaction.
+- **Reply from a desk.** Hover over a character and click **Reply**. Use **Context**
+  to see a terminal preview and token usage. Drop a file on a desk to add its path
+  to the draft. When the system withholds the path, Petramux saves a local copy as
+  it does for terminal drops. Press ⌘Enter or click **Send**. Escape keeps the draft
+  for that session in this window. Handle permission requests and menus directly
+  in the terminal.
+- **Activity.** File bubbles show the basename reported by Claude. Place an activity
+  monitor to see recent test, build and GitHub CLI command results. These follow
+  observed hooks, so a successful PR lookup alone says nothing about CI health.
+- **Subagents.** Claude's subagents appear at small desks under their parent. Move them
+  within that group, or drag the parent to move everyone together. Click a small desk
+  for a read-only transcript of messages and tool calls. Esc returns to the terminal.
+  The results button keeps the latest 12 finishes per session in memory until Claude
+  exits, you clear its conversation, or Petramux quits. Large transcripts show recent
+  activity. When no transcript is available, the final report can still appear.
+  Start or restart Claude in the updated app to load the new hooks.
 - **One place per session.** Claude Code's background sessions are off here: no `/background`,
   and `/exit` ends Claude instead of handing the session to Claude's background service.
 - **Workspaces and splits.** Split panes freely, drag panes and sidebar rows to rearrange (drop a

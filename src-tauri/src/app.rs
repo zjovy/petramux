@@ -69,6 +69,14 @@ impl Sink for UiSink {
         self.outputs.lock().unwrap().output(id, text);
     }
 
+    fn office_activity(&self, id: &str, label: &str) {
+        let _ = self.app.emit("office_activity", (id, label));
+    }
+
+    fn office_cue(&self, id: &str, cue: &str) {
+        let _ = self.app.emit("office_cue", (id, cue));
+    }
+
     fn chat_message(&self, msg: &crate::chat::Msg) {
         let _ = self.app.emit("chat_message", msg);
     }
@@ -215,6 +223,23 @@ async fn place(id: String, core: CoreState<'_>) -> Result<Place, String> {
     core.place(&id)
 }
 
+#[tauri::command]
+async fn office_usage(id: String, core: CoreState<'_>) -> Result<Option<crate::office::Usage>, String> {
+    Ok(core.office_usage(&id))
+}
+
+#[tauri::command]
+async fn office_reply(
+    id: String,
+    since: u64,
+    status: Status,
+    note: Option<String>,
+    text: String,
+    core: CoreState<'_>,
+) -> Result<(), String> {
+    core.office_reply(&id, since, status, note, &text)
+}
+
 // async: a session that stops reading may block this write; never on the main thread.
 #[tauri::command]
 async fn write(id: String, data: String, core: CoreState<'_>) -> Result<(), String> {
@@ -348,6 +373,11 @@ fn visible_panes(layout: Option<&Value>, focus: Option<&str>) -> HashSet<String>
 fn save_layout(layout: Option<Value>, focus: Option<String>, core: CoreState, sink: SinkState) {
     *sink.visible.lock().unwrap() = visible_panes(layout.as_ref(), focus.as_deref());
     core.save_layout(layout, focus);
+}
+
+#[tauri::command]
+async fn subagent_log(id: String, agent: String, core: CoreState<'_>) -> Result<Vec<crate::subagents::Line>, String> {
+    core.subagent_log(&id, &agent)
 }
 
 #[tauri::command]
@@ -618,8 +648,8 @@ pub fn run_app() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
-            boot, attach, select_session, new_session, write, resize, rename, fork, close,
-            save_layout, chats, chat_log, chat_say, rename_chat, list_past, resume_past, restart_claude, reopen_closed, pick_folder, ask, diff, appearance, themes, theme, save_drop, set_claude_theme, set_settings, open_link, existing_paths, update_ready, restart, place, open_window, focus_window, close_window
+            boot, attach, select_session, new_session, write, resize, rename, fork, close, subagent_log,
+            office_usage, office_reply, save_layout, chats, chat_log, chat_say, rename_chat, list_past, resume_past, restart_claude, reopen_closed, pick_folder, ask, diff, appearance, themes, theme, save_drop, set_claude_theme, set_settings, open_link, existing_paths, update_ready, restart, place, open_window, focus_window, close_window
         ])
         .build(tauri::generate_context!())
         .expect("error while building petramux")
@@ -661,6 +691,10 @@ mod tests {
         assert_eq!(visible_panes(Some(&layout), Some("y")), set(&["x", "y"]));
         assert_eq!(visible_panes(Some(&layout), Some("z")), set(&["z"]));
         assert!(visible_panes(Some(&layout), None).is_empty());
+        let mut office = layout.clone();
+        office["office"] = Value::Bool(true);
+        assert_eq!(visible_panes(Some(&office), Some("y")), set(&["x", "y"]));
+        assert!(visible_panes(Some(&office), None).is_empty());
         // a layout saved before workspaces is one tree
         let old = serde_json::json!({"split": "row", "ratio": 0.5, "a": {"pane": "x"}, "b": {"pane": "y"}});
         assert_eq!(visible_panes(Some(&old), Some("x")), set(&["x", "y"]));

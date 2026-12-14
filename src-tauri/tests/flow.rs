@@ -17,6 +17,7 @@ struct Rec {
     /// Each session's output on its own.
     by_id: Mutex<HashMap<String, String>>,
     attention: Mutex<Vec<&'static str>>,
+    cues: Mutex<Vec<(String, String)>>,
     chat: Mutex<Vec<Msg>>,
     chats: Mutex<Vec<Vec<Chat>>>,
 }
@@ -37,6 +38,9 @@ impl Sink for Rec {
             Attention::NeedsYou => "needs_you",
             Attention::Done => "done",
         });
+    }
+    fn office_cue(&self, id: &str, cue: &str) {
+        self.cues.lock().unwrap().push((id.into(), cue.into()));
     }
     fn chat_message(&self, msg: &Msg) {
         self.chat.lock().unwrap().push(msg.clone());
@@ -990,5 +994,73 @@ fn sessions_message_each_other_with_claude_and_the_chat_shows_it() {
     core.say_user(&chat, "go on").unwrap();
     core.send(&a.id, "/send beta|four", None).unwrap();
     wait("four", || texts().contains(&"alpha: @beta four".to_string()));
+    core.shutdown();
+}
+
+#[test]
+fn office_agents_share_the_parent_shell_but_have_independent_activity() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, rec, paths) = setup(tmp.path());
+    let parent = new(&core, &repo(&tmp), "review");
+    wait("Claude stopped", || statuses(&rec, &parent.id).len() >= 6);
+    let hook = |event: &str, payload: serde_json::Value| {
+        let request = Request::Hook { session: parent.id.clone(), event: event.into(), payload };
+        let result = sock::call(&paths.sock(), &request, Duration::from_secs(2)).unwrap();
+        assert!(result.ok && result.hook.is_none());
+    };
+    use serde_json::json;
+    wait("Office saw the first finish", || rec.cues.lock().unwrap().iter().any(|(_, c)| c == "finished"));
+    rec.cues.lock().unwrap().clear();
+    hook("UserPromptSubmit", json!({"prompt":"test"}));
+    let test = json!({"tool_name":"Bash","tool_input":{"command":"bun test"}});
+    hook("PreToolUse", test.clone());
+    hook("PostToolUse", test);
+    hook("Stop", json!({}));
+    hook("Stop", json!({}));
+    hook("Notification", json!({"notification_type":"permission_prompt","message":"Waiting"}));
+    hook("SubagentStart", json!({"session_id":"old","agent_id":"old","agent_type":"Test"}));
+    for id in ["first", "second"] {
+        hook("SubagentStart", json!({"session_id":"fake-claude-id","agent_id":id,"agent_type":"Explore"}));
+    }
+    hook("PostToolUse", json!({"agent_id":"first","tool_name":"Read","tool_input":{"file_path":"a.ts"}}));
+    hook("SubagentStop", json!({"agent_id":"second","last_assistant_message":"finished second"}));
+    let expected = ["thinking", "testing", "passed", "finished"].map(|cue| (parent.id.clone(), cue.to_string()));
+    assert_eq!(rec.cues.lock().unwrap().as_slice(), &expected);
+    let views = core.views();
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].status, Status::NeedsYou);
+    assert_eq!(views[0].note.as_deref(), Some("Waiting"));
+    assert_eq!(views[0].subagents.len(), 2);
+    assert_eq!(views[0].subagents[0].activity, "Read · a.ts");
+    assert!(views[0].subagents[1].done);
+    assert_eq!(core.subagent_log(&parent.id, "second").unwrap()[0].text, "finished second");
+    assert!(core.subagent_log("other", "second").is_err());
+    assert!(!state_json(&paths).contains("finished second"));
+    hook("SessionStart", json!({"source":"clear","session_id":"new-id"}));
+    assert!(core.views()[0].subagents.is_empty());
+    core.shutdown();
+}
+
+#[test]
+fn office_reply_checks_the_current_prompt_and_targets_only_its_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (core, rec, _) = setup(tmp.path());
+    let v = new(&core, &repo(&tmp), "x");
+    wait("idle", || statuses(&rec, &v.id).len() >= 6);
+    let current = || core.views().into_iter().find(|a| a.id == v.id).unwrap();
+    let q = current();
+    assert_eq!(q.status, Status::Idle);
+    assert!(core.office_reply(&v.id, q.since - 1, q.status, q.note.clone(), "bad").is_err());
+    assert!(core.office_reply(&v.id, q.since, q.status, Some("stale".into()), "bad").is_err());
+    assert!(core.office_reply(&v.id, q.since, q.status, q.note.clone(), "bad\x1b").is_err());
+    core.office_reply(&v.id, q.since, q.status, q.note, "/ask").unwrap();
+    wait("question", || status_of(&core, &v.id) == Status::NeedsYou);
+    let q = current();
+    assert!(core.office_reply(&v.id, q.since, q.status, q.note, "no").is_err());
+    core.send(&v.id, "/turn", None).unwrap();
+    wait("reply", || status_of(&core, &v.id) == Status::Idle);
+    let q = current();
+    core.write(&v.id, b"unsubmitted draft").unwrap();
+    assert!(core.office_reply(&v.id, q.since, q.status, q.note, "no").is_err());
     core.shutdown();
 }

@@ -77,11 +77,13 @@ pub fn hooks_json(roost_bin: &Path) -> Value {
     json!({"hooks": {
         "SessionStart": entry(None, "SessionStart"),
         "UserPromptSubmit": entry(None, "UserPromptSubmit"),
+        "SubagentStart": entry(None, "SubagentStart"),
+        "SubagentStop": entry(None, "SubagentStop"),
         "PostToolUse": entry(Some("*"), "PostToolUse"),
         "PostToolUseFailure": entry(Some("*"), "PostToolUseFailure"),
         "Notification": entry(Some("permission_prompt|elicitation_dialog"), "Notification"),
         // A question or a plan to approve; with permissions bypassed no Notification fires.
-        "PreToolUse": entry(Some("AskUserQuestion|ExitPlanMode|SendMessage"), "PreToolUse"),
+        "PreToolUse": entry(Some("AskUserQuestion|ExitPlanMode|SendMessage|Bash|Edit|Write|MultiEdit|NotebookEdit"), "PreToolUse"),
         "Stop": entry(None, "Stop"),
         "StopFailure": entry(None, "StopFailure"),
         "SessionEnd": entry(None, "SessionEnd"),
@@ -182,12 +184,15 @@ mod tests {
     }
 
     #[test]
-    fn hooks_cover_nine_events() {
+    fn hooks_cover_session_and_subagent_events() {
         let v = hooks_json(Path::new("/Apps/It's Roost/roost"));
         let hooks = v["hooks"].as_object().unwrap();
-        assert_eq!(hooks.len(), 9);
+        assert_eq!(hooks.len(), 11);
+        for event in ["SubagentStart", "SubagentStop"] {
+            assert!(hooks[event][0]["hooks"][0]["command"].as_str().unwrap().ends_with(&format!("hook {event}")));
+        }
         assert_eq!(hooks["PostToolUseFailure"][0]["matcher"], "*");
-        assert_eq!(hooks["PreToolUse"][0]["matcher"], "AskUserQuestion|ExitPlanMode|SendMessage");
+        assert_eq!(hooks["PreToolUse"][0]["matcher"], "AskUserQuestion|ExitPlanMode|SendMessage|Bash|Edit|Write|MultiEdit|NotebookEdit");
         assert_eq!(hooks["StopFailure"][0]["hooks"][0]["command"], r"'/Apps/It'\''s Roost/roost' hook StopFailure");
         assert_eq!(hooks["SessionEnd"][0]["hooks"][0]["command"], r"'/Apps/It'\''s Roost/roost' hook SessionEnd");
         assert_eq!(hooks["Notification"][0]["matcher"], "permission_prompt|elicitation_dialog");

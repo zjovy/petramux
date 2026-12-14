@@ -1,0 +1,224 @@
+#main { container: main / inline-size; }
+#surfaces, #terminal-area { display: flex; flex: 1; min-width: 0; min-height: 0; }
+body.office-only #sidebar { display: none; }
+body.office-only #main { margin-left: 8px; }
+body.office-only .top { padding-left: 84px; } /* leave room for the macOS window controls */
+#terminal-area { position: relative; }
+#terminal-area #empty { top: 0; }
+
+#officebtn {
+  all: unset; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px;
+  border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--text2); cursor: default;
+}
+#officebtn:hover, #officebtn[aria-pressed=true] { background: var(--sel); color: var(--text); }
+#officebtn:focus-visible { outline: 2px solid var(--accent); }
+body.solo #officebtn { display: none; }
+#office:not([hidden]) {
+  flex: none; width: min(35%, 420px); display: flex; flex-direction: column;
+  container: office / size; min-height: 0;
+}
+#office[hidden] + #office-divider { display: none; }
+#office-divider {
+  position: relative; flex: 0 0 7px; cursor: col-resize; touch-action: none;
+  background: var(--side); display: grid; place-items: center;
+}
+#office-divider::before { content: ""; width: 3px; height: 32px; background: var(--mute); border-radius: 2px; }
+#office-divider:hover::before, #office-divider:active::before, #office-divider:focus-visible::before {
+  background: var(--accent);
+}
+#office-divider:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+#office .room-scroll { flex: 1; min-height: 0; overflow: auto; background: #754351; }
+#office .room {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 100%;
+  padding: 4% 6% 5%; align-content: center; row-gap: 14px;
+  position:relative; image-rendering:pixelated;
+}
+#office .interior {
+  min-height:100%; position:relative; display:grid; grid-template-columns:minmax(0,1fr);
+  background: url("./office/floor.png") center top / 100% auto repeat-y;
+  image-rendering: pixelated;
+}
+#office .activity {
+  flex: none; border-top: 1px solid var(--line); padding: 8px 12px;
+  font-size: 12px; color: var(--text2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.desk {
+  all: unset; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 0; position: relative; cursor: pointer; gap: 4px; border-radius: 8px;
+}
+.desk-group:only-child { grid-column: 1 / -1; width: 65%; justify-self: center; }
+.desk .sprite { position: relative; width: 85%; aspect-ratio: 96 / 60; image-rendering: pixelated; }
+.desk .sprite canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.desk.faces-left .sprite canvas { transform: scaleX(-1); }
+.desk[data-state="Exited"] .sprite canvas { opacity: .55; animation: none; }
+.desk[data-state="Working"] .sprite canvas {
+  filter: drop-shadow(0 0 6px #4affbf66);
+}
+.desk[data-state="Idle"] .sprite canvas { filter: saturate(.65) brightness(.88); }
+.desk[data-state="Asleep"] .sprite canvas {
+  filter: saturate(.4) brightness(.7); animation: none;
+}
+
+/* Sit the signal over the character's shoulder, clear of the monitor and name. */
+.signal, .desk-link { display: none; }
+.desk:is([data-state="Working"], [data-state="Asleep"], [data-state="Idle"], [data-state="Needs you"], [data-state="Done"]) .signal {
+  position: absolute; left: 21%; top: 14%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; width: clamp(24px, 22%, 38px); height: clamp(17px, 25%, 26px);
+  background: var(--tone); border: 2px solid #251b34; border-radius: 5px;
+  color: #251b34; font: 700 13px/1 var(--mono); box-shadow: 0 2px 0 #251b34;
+}
+.desk.faces-left .signal { left: 79%; }
+.signal::before { content: ""; }
+.desk[data-state="Working"] .signal::before {
+  width: 60%; height: 70%;
+  background: linear-gradient(currentColor 0 0) left bottom / 22% 55%,
+              linear-gradient(currentColor 0 0) center bottom / 22% 100%,
+              linear-gradient(currentColor 0 0) right bottom / 22% 75%;
+  background-repeat: no-repeat;
+}
+.desk[data-state="Idle"] .signal::before { width: 12%; height: 60%; border-inline: 3px solid; box-sizing: content-box; }
+.desk[data-state="Asleep"] .signal::before { content: "Zz"; }
+/* Keep the punctuation readable when the desk is mirrored at a shared table. */
+.desk:is([data-state="Needs you"], [data-state="Done"]) .signal {
+  top: 17%; min-width: 21%; min-height: 28%; font-size: 15px;
+}
+.desk[data-state="Needs you"] .signal::before { content: "?"; }
+.desk[data-state="Done"] .signal::before { content: "✓"; }
+@media (prefers-reduced-motion: no-preference) {
+  .desk[data-state="Working"] .signal::before { animation: typing-bars .85s steps(3) infinite; }
+  .desk[data-state="Asleep"] .signal { animation: doze 3s ease-in-out infinite; }
+}
+@keyframes typing-bars {
+  33% { background-size: 22% 100%, 22% 45%, 22% 65%; }
+  66% { background-size: 22% 40%, 22% 70%, 22% 100%; }
+}
+@keyframes doze { 50% { transform: translate(-50%, -68%); } }
+.desk[aria-pressed=true]::before {
+  content: ""; position: absolute; width: 80%; aspect-ratio: 4; bottom: 39px;
+  border: 2px solid #efc380; background: #8e5151; border-radius: 50%;
+}
+.desk .tag {
+  display: flex; flex-direction: column; align-items: center; padding: 3px 9px; max-width: 94%; position: relative;
+  font: 500 12px/1.35 var(--mono); background: #271d32; color: #fff8ec;
+  border-radius: 5px; border: 1px solid #ffdda535; box-shadow: 0 2px 0 #140f2173;
+}
+.desk[data-state="Working"] .tag { background: #123934; border-color: #60dba6; }
+.desk[data-state="Asleep"] .tag { background: #302747; border-color: #ac91dd; }
+.desk .tag b { font: 600 11px/15px var(--ui); color: var(--tone); white-space: nowrap; }
+.desk .tag span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desk[aria-pressed=true] .tag, .desk:hover .tag, .desk:focus-visible .tag { border-color: #ffedb9; }
+.desk:focus-visible { outline: 2px solid #ffedb9; }
+
+/* Keep the terminal usable beside chat or in a small window. */
+@container main (max-width: 900px) {
+  #work:has(#office:not([hidden])) { flex-direction: column; }
+  #work:has(#office:not([hidden])) #chat {
+    width: 100%; height: min(40%, 260px); border-left: none; border-top: 1px solid var(--line);
+  }
+}
+@container main (max-width: 480px) {
+  #officebtn { padding: 0 5px; }
+  #officebtn svg { display: none; }
+  #status .chip { padding: 0 5px; }
+}
+@container office (max-width: 299px) {
+  #office .room { grid-template-columns: 100%; }
+  .desk-group:only-child { width: 100%; }
+  #office .activity { padding-inline: 6px; }
+}
+@container office (max-width: 145px) {
+  #office .activity { display: none; }
+  .desk .tag { padding: 2px 4px; font-size: 11px; }
+}
+
+.desk-group { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.desk-group > .desk { width: 100%; }
+.desk[draggable=true] { cursor: grab; -webkit-user-drag: element; }
+.desk-group.moving, .helpers .moving { opacity: .5; }
+.desk-group.destination, .helpers .destination { outline: 2px dashed #ffedb9; outline-offset: 2px; border-radius: 8px; }
+.helpers:not(:empty) {
+  display: grid; position: relative; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px; margin-top: 10px; padding: 5px; background: #29143342; border-radius: 9px;
+}
+.helpers:not(:empty)::before {
+  content: ""; position: absolute; height: 10px; width: 2px; top: -10px; left: 50%; background: #ffce8d;
+}
+.helpers .desk:only-child { grid-column: 1 / -1; width: 60%; justify-self: center; }
+.helpers .tag { padding: 1px 4px; font-size: 11px; max-width: 100%; }
+.helpers .sprite { width: 100%; }
+.helpers .desk[aria-current=true] .tag { background: #47354e; border-color: #ffedb9; }
+.reports:not([hidden]) {
+  all: unset; margin-top: 5px; font: 500 11px/1.5 var(--mono); color: #c2e2ff;
+  border-radius: 4px; background: #291e36; padding: 2px 6px; cursor: pointer; white-space: nowrap;
+}
+.reports:hover, .reports:focus-visible { outline: 1px solid #ffedb9; }
+@container office (max-width: 299px) {
+  .helpers:not(:empty) { grid-template-columns: 100%; }
+  .helpers .desk, .helpers .desk:only-child { width: 80%; justify-self: center; }
+  .reports:not([hidden]) { padding: 2px; font-size: 10px; }
+}
+#agent-log:not([hidden]) {
+  position: absolute; inset: 0; z-index: 4; background: var(--bg); display: flex; flex-direction: column;
+}
+#agent-log header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#agent-log .agent-parent { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
+#agent-log select {
+  font: inherit; font-size: 12px; max-width: 68%; background: var(--raise); color: var(--text);
+  padding: 4px 6px; border: 1px solid var(--edge); border-radius: 6px;
+}
+#agent-log button { all: unset; font-size: 18px; padding: 0 5px; color: var(--text2); cursor: pointer; }
+#agent-log button:focus-visible { outline: 1px solid var(--ring); }
+#agent-log .agent-status { padding: 8px 14px; color: var(--text2); font-size: 12px; background: var(--side); overflow-wrap: anywhere; }
+.agent-lines { flex: 1; overflow-y: auto; padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.agent-lines > div { margin-bottom: 18px; }
+.agent-lines strong { display: block; font: 550 12px/1.6 var(--ui); color: var(--text2); margin-bottom: 4px; }
+.agent-lines .tool { padding: 8px 10px; background: var(--raise); border-radius: 6px; font: 12px/1.5 var(--mono); }
+
+/* A workspace shares a woven rug and a continuous worktop. Subagents stay at their own desks. */
+.office-team {
+  grid-column: 1 / -1; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 8px; padding: 6px 4px 10px; border-radius: 6px;
+  background: repeating-linear-gradient(90deg, #847ab50e 0 3px, transparent 3px 6px), #403550e8;
+  box-shadow: inset 0 0 0 2px #342739, inset 0 0 0 4px #ba8868, 0 3px #2a1b2e55;
+}
+.team-sign {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding: 3px 10px 4px; color: #ffdfb5; font: 500 11px/1.4 var(--mono);
+}
+.team-sign strong { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-sign span { flex: none; margin-left: auto; color: #e4d9e8; font: 500 11px/1.4 var(--ui); }
+.together .team-sign span { color: #7ff5c3; }
+@container office (min-width: 300px) {
+  /* The sign is the first child. Turn each pair toward the middle of the bench. */
+  .office-team > :nth-child(even) > .desk .sprite canvas { transform: none; }
+  .office-team > :nth-child(odd) > .desk .sprite canvas { transform: scaleX(-1); }
+  .office-team > :nth-child(even) > .desk .signal { left: 21%; }
+  .office-team > :nth-child(odd) > .desk .signal { left: 79%; }
+  .office-team > .desk-group > .desk .sprite::after {
+    content: ""; position: absolute; top: 45%; height: 23%; width: 27%;
+    background: linear-gradient(#251b34 0 9%, var(--desk-top) 9% 64%, var(--desk-trim) 64% 77%, var(--desk-edge) 77% 92%, #251b34 92%);
+    pointer-events: none;
+  }
+  .office-team > :nth-child(even) > .desk .sprite::after { right: -9.5%; }
+  .office-team > :nth-child(odd) > .desk .sprite::after { left: -9.5%; }
+  .office-team > .desk-group:last-child:nth-child(even) { grid-column: 1 / -1; width: 50%; justify-self: center; }
+  .office-team > .desk-group:last-child:nth-child(even) > .desk .sprite::after { display: none; }
+  .office-team > .desk-group:nth-child(even):has(+ .desk-group > [data-state="Working"]) > [data-state="Working"] .desk-link {
+    display: block; position: absolute; width: 36%; right: -27%; top: 29%; height: 4px;
+    background: repeating-linear-gradient(90deg, #7ff5c355 0 4px, transparent 4px 8px);
+  }
+  .desk-link::before {
+    content: ""; display: block; width: 5px; height: 4px;
+    background: #9cffe0; box-shadow: 0 0 6px #70ffd2;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .office-team.together .desk-link::before { animation: team-pulse 1.4s steps(10) infinite alternate; }
+}
+@keyframes team-pulse { to { margin-left: calc(100% - 5px); } }
+@container office (max-width: 299px) {
+  .office-team { grid-template-columns: 100%; }
+  .team-sign { display: block; padding: 3px 1px; text-align: center; }
+  .team-sign strong, .team-sign span { display: block; overflow-wrap: anywhere; }
+  .office-team .desk .tag { max-width: 100%; }
+}

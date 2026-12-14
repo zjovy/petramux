@@ -26,12 +26,16 @@
       </aside>
       <main id="main">
         <div class="drag top" data-tauri-drag-region>
-          <button id="side" title="Collapse the sidebar (⌘B)">
+          <button id="side" aria-controls="sidebar" title="Collapse the sidebar (⌘B)">
             <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.75" /><path d="M6 3v10" /></svg>
           </button>
           <span id="where" data-tauri-drag-region></span>
           <span class="right" data-tauri-drag-region>
             <span id="status"></span>
+            <button id="officebtn" title="Toggle the agent office (⌘⇧A)" aria-controls="office" aria-pressed="false">
+              <svg viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="9" rx="1.5" /><path d="M8 11v3m-3 0h6M5 5l1.5 1.5L5 8m3 0h2.5" /></svg>
+              Office
+            </button>
             <button id="chatbtn" title="Workspace chat (⌘⇧C)">
               <svg viewBox="0 0 16 16"><path d="M2.75 4.25c0-.83.67-1.5 1.5-1.5h7.5c.83 0 1.5.67 1.5 1.5v5c0 .83-.67 1.5-1.5 1.5H7.5L4.75 13v-2.25h-.5c-.83 0-1.5-.67-1.5-1.5z" /></svg>
             </button>
@@ -41,7 +45,40 @@
           </span>
         </div>
         <div id="work">
-          <div id="terms"></div>
+          <div id="surfaces">
+            <aside id="office" aria-label="Agent office" hidden>
+              <div class="loft"><canvas width="270" height="96" aria-hidden="true"></canvas></div>
+              <div class="room-scroll">
+                <div class="interior">
+                  <canvas aria-hidden="true"></canvas>
+                  <div class="room"></div>
+                </div>
+              </div>
+              <div class="office-footer">
+                <button class="attention" aria-expanded="false"></button>
+                <div class="activity"></div>
+                <button class="customize-office" title="Customize the office" aria-label="Customize office">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m2 11 9-9 3 3-9 9-4 1zM9 4l3 3M2 11l3 3"/></svg><span>Customize</span>
+                </button>
+              </div>
+              <div class="speech" hidden></div>
+            </aside>
+            <div id="office-divider" role="separator" tabindex="0" aria-label="Office width"
+              aria-controls="office" aria-orientation="vertical" title="Drag to resize the office. Double-click to reset."></div>
+            <div id="terminal-area">
+              <div id="terms"></div>
+              <div id="empty"></div>
+              <section id="agent-log" aria-label="Subagent activity" hidden>
+                <header>
+                  <span class="agent-parent"></span>
+                  <select aria-label="Subagent"></select>
+                  <button aria-label="Close subagent activity" title="Back to terminal (Esc)">×</button>
+                </header>
+                <div class="agent-status"></div>
+                <div class="agent-lines" tabindex="0" aria-label="Conversation and tool calls"></div>
+              </section>
+            </div>
+          </div>
           <aside id="chat" hidden>
             <div class="chat-top">
               <span class="chat-name"></span>
@@ -53,7 +90,6 @@
             <textarea rows="2" spellcheck="true"></textarea>
           </aside>
         </div>
-        <div id="empty"></div>
       </main>
     </div>
     <script type="module" src="/src/main.ts"></script>

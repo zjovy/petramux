@@ -6,6 +6,7 @@ use crate::pty::{Probe, PtyManager, Spawn};
 use crate::shellenv::Env;
 use crate::sock::{Handler, LsRow, Request, Response};
 use crate::state::{self, Session, Status};
+use crate::subagents::{self, Agent};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -30,6 +31,7 @@ pub struct View {
     pub note: Option<String>,
     /// Claude here is an older version than the one installed now.
     pub outdated: bool,
+    pub subagents: Vec<Agent>,
 }
 
 /// What a diff pane shows: the changes, the folder they're in, and whether they're every change
@@ -60,6 +62,8 @@ pub trait Sink: Send + Sync + 'static {
     fn attention(&self, view: &View, kind: Attention);
     /// A message was posted to a workspace chat.
     fn chat_message(&self, _msg: &Msg) {}
+    fn office_activity(&self, _id: &str, _label: &str) {}
+    fn office_cue(&self, _id: &str, _cue: &str) {}
     /// The workspaces' chats changed (a workspace came or went, or a chat was renamed).
     fn chats_changed(&self, _chats: Vec<Chat>) {}
 }
@@ -82,6 +86,7 @@ pub struct Setup {
 }
 
 struct Live {
+    subagents: Vec<Agent>,
     status: Status,
     since: u64,
     claude_pid: Option<u32>,
@@ -118,8 +123,16 @@ pub struct Core {
     me: Weak<Core>,
 }
 
+fn paste_bytes(text: &str) -> Vec<u8> {
+    let mut bytes = b"\x1b[200~".to_vec();
+    bytes.extend(text.as_bytes());
+    bytes.extend(b"\x1b[201~");
+    bytes
+}
+
 fn live(status: Status) -> Live {
     Live {
+        subagents: vec![],
         status,
         since: state::now_ms(),
         claude_pid: None,
@@ -159,6 +172,7 @@ fn older(running: &Path, installed: &Path) -> bool {
 /// nothing was typed since (that could be a prompt you haven't sent).
 fn restart_due(l: &Live, outdated: bool, now: u64) -> bool {
     outdated
+        && l.subagents.iter().all(|a| a.done)
         && l.status == Status::Idle
         && l.claude_pid.is_some()
         && now.saturating_sub(l.since) >= 60_000
@@ -557,6 +571,9 @@ impl Core {
                 return false;
             }
             let prev = l.status;
+            if matches!(status, Status::Asleep | Status::Shell | Status::Exited | Status::Starting) {
+                l.subagents.clear();
+            }
             l.status = status;
             l.since = state::now_ms();
             if matches!(status, Status::Working | Status::NeedsYou | Status::Idle) {
@@ -1036,6 +1053,55 @@ impl Core {
         })
     }
 
+    pub fn office_usage(&self, id: &str) -> Option<crate::office::Usage> {
+        crate::office::usage(&self.projects(), &self.session(id)?.claude_id)
+    }
+
+    /// Compare the session status, timestamp and note with the composer snapshot.
+    /// Do not resolve by name, wake a session or append to unsubmitted terminal input.
+    pub fn office_reply(
+        &self,
+        id: &str,
+        since: u64,
+        status: Status,
+        note: Option<String>,
+        text: &str,
+    ) -> Result<(), String> {
+        if text.trim().is_empty() || text.len() > 32768 || text.chars().any(|c| c.is_control() && c != '\n') {
+            return Err("Enter a plain text reply of up to 32 KB.".into());
+        }
+        if !matches!(status, Status::Working | Status::Idle) {
+            return Err("Use the terminal for interactive prompts.".into());
+        }
+        let check = |inner: &Inner, after_paste: Option<u64>| -> Result<(), String> {
+            let live = inner.live.get(id).ok_or("Session closed")?;
+            let session = inner.state.sessions.iter().find(|s| s.id == id).ok_or("Session closed")?;
+            if live.status != status || live.since != since || session.note != note {
+                return Err("The prompt changed. Reopen Reply to review it.".into());
+            }
+            if after_paste.map_or(live.input_at >= since, |at| live.input_at != at) {
+                return Err("There is newer terminal input. Continue in the terminal.".into());
+            }
+            Ok(())
+        };
+        if !self.claude_in_foreground(id) {
+            return Err("Claude is no longer in the foreground.".into());
+        }
+        let at = {
+            let mut inner = self.inner.lock().unwrap();
+            check(&inner, None)?;
+            let at = state::now_ms();
+            inner.live.get_mut(id).unwrap().input_at = at;
+            at
+        };
+        self.ptys.write(id, &paste_bytes(text)).map_err(|e| e.to_string())?;
+        thread::sleep(Duration::from_millis(50));
+        if !self.claude_in_foreground(id) || check(&self.inner.lock().unwrap(), Some(at)).is_err() {
+            return Err("The terminal changed after pasting. Check it before pressing Enter.".into());
+        }
+        self.write(id, b"\r")
+    }
+
     pub fn send(&self, target: &str, text: &str, from: Option<String>) -> Result<(), String> {
         let id = self.resolve(target).ok_or_else(|| format!("no session named {target}"))?;
         let prefix = from
@@ -1060,10 +1126,7 @@ impl Core {
         if !self.claude_in_foreground(&id) {
             return Err(format!("{target} isn't running Claude"));
         }
-        let mut bytes = b"\x1b[200~".to_vec();
-        bytes.extend(text.as_bytes());
-        bytes.extend(b"\x1b[201~");
-        self.write(&id, &bytes)?;
+        self.write(&id, &paste_bytes(text))?;
         thread::sleep(Duration::from_millis(50));
         self.write(&id, b"\r")
     }
@@ -1077,6 +1140,30 @@ impl Core {
     fn projects(&self) -> PathBuf {
         let home = self.setup.env.get("HOME").cloned().unwrap_or_default();
         Path::new(&home).join(".claude/projects")
+    }
+
+    pub fn subagent_log(&self, id: &str, agent: &str) -> Result<Vec<subagents::Line>, String> {
+        let (agent, session) = {
+            let inner = self.inner.lock().unwrap();
+            let s = inner.state.sessions.iter().find(|s| s.id == id).ok_or("Session closed")?;
+            let a = inner.live.get(id).and_then(|l| l.subagents.iter().find(|a| a.id == agent));
+            (a.ok_or("Subagent no longer available")?.clone(), s.claude_id.clone())
+        };
+        Ok(agent.log(&self.projects(), &session))
+    }
+
+    fn subagent_event(&self, id: &str, event: &str, payload: &Value) {
+        let changed = {
+            let mut inner = self.inner.lock().unwrap();
+            let Some(s) = inner.state.sessions.iter().find(|s| s.id == id) else { return };
+            if !s.claude_running || payload["session_id"].as_str().is_some_and(|c| c != s.claude_id) {
+                return;
+            }
+            let Some(l) = inner.live.get_mut(id) else { return };
+            if !subagents::update(&mut l.subagents, event, payload) { return; }
+            view(&inner, id)
+        };
+        if let Some(v) = changed { self.sink.session_changed(v); }
     }
 
     pub fn resume_past(&self, repo: &str, p: Past) -> Result<View, String> {
@@ -1181,6 +1268,20 @@ impl Core {
             "PostToolUse" if payload["tool_name"] == "SendMessage" => self.relayed(id, payload),
             _ => {}
         }
+        // An internal agent's tool calls must not consume the parent's chat inbox or
+        // change its status (it may be waiting for the user while agents run).
+        if matches!(event, "SubagentStart" | "SubagentStop")
+            || (matches!(event, "PostToolUse" | "PostToolUseFailure") && payload["agent_id"].is_string())
+        {
+            self.subagent_event(id, event, payload);
+            return None;
+        }
+        if let Some(label) = crate::office::detail(event, payload) {
+            self.sink.office_activity(id, &label);
+        }
+        if let Some(cue) = crate::office::cue(event, payload) {
+            self.sink.office_cue(id, cue);
+        }
         match event {
             "PostToolUse" => {
                 if let Some(text) = self.take_inbox(id) {
@@ -1223,6 +1324,12 @@ impl Core {
                 "SessionStart" => {
                     if let Some(s) = inner.state.sessions.iter_mut().find(|s| s.id == id) {
                         if let Some(c) = payload["session_id"].as_str() {
+                            if s.claude_id != c || payload["source"] == "clear" {
+                                if let Some(l) = inner.live.get_mut(id) {
+                                    note_changed = !l.subagents.is_empty();
+                                    l.subagents.clear();
+                                }
+                            }
                             s.claude_id = c.into();
                         }
                         if let Some(c) = payload["cwd"].as_str() {
@@ -1251,6 +1358,10 @@ impl Core {
             if let Some(v) = self.view(id) {
                 self.sink.session_changed(v);
             }
+        }
+        // Only count a completed turn, never a repeated Stop or one blocked by chat.
+        if emitted && event == "Stop" && !payload["agent_id"].is_string() {
+            self.sink.office_cue(id, "finished");
         }
         answer
     }
@@ -1307,6 +1418,7 @@ fn view(inner: &Inner, id: &str) -> Option<View> {
         created_at: s.created_at,
         note: s.note.clone(),
         outdated: l.outdated,
+        subagents: l.subagents.clone(),
     })
 }
 

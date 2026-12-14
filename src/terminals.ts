@@ -211,3 +211,12 @@ export function hostOf(id: string): HTMLElement | undefined {
 export function ids(): string[] {
   return [...terms.keys()];
 }
+
+/** A one-time preview of the current screen for the office reply dialog. */
+export function screenText(id: string) {
+  const term = terms.get(id)?.term;
+  if (!term) return "";
+  const buffer = term.buffer.active;
+  return Array.from({ length: term.rows }, (_, i) => buffer.getLine(buffer.baseY + i)?.translateToString(true))
+    .filter(Boolean).slice(-10).join("\n");
+}

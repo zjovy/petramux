@@ -181,6 +181,11 @@ body.rail .top { padding-left: 34px; } /* clear of the window buttons, which ove
 .hbtn { all: unset; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; font-size: 12px; font-weight: 500; color: var(--mute); border-radius: 5px; cursor: default; }
 .hbtn:hover { color: var(--text); background: var(--hover); }
 .hbtn.update { color: var(--accent); }
+/* Leave the session name and all three controls visible in narrow splits. */
+@container (max-width: 215px) {
+  .ph .hbtn { font-size: 0; padding: 0; width: 18px; justify-content: center; }
+  .ph .hbtn::before { content: attr(data-compact); font-size: 15px; }
+}
 .ph .scope { margin-left: auto; display: flex; gap: 2px; }
 .ph .scope button { all: unset; height: 22px; padding: 0 7px; border-radius: 5px; cursor: default; }
 .ph .scope button.on { background: var(--sel); color: var(--text); }

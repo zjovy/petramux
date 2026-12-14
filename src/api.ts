@@ -3,6 +3,20 @@ import { listen } from "@tauri-apps/api/event";
 
 export type Status = "starting" | "shell" | "asleep" | "working" | "needs_you" | "idle" | "exited";
 
+export type OfficeCue = "thinking" | "coding" | "testing" | "passed" | "failed" | "finished" | "merged";
+
+export interface Subagent {
+  id: string;
+  kind: string;
+  activity: string;
+  done: boolean;
+}
+
+export interface AgentLine {
+  label: string;
+  text: string;
+}
+
 export interface View {
   id: string;
   name: string;
@@ -15,6 +29,7 @@ export interface View {
   note: string | null;
   /** Claude here is older than the one installed now. */
   outdated: boolean;
+  subagents: Subagent[];
 }
 
 /** A workspace's chat: it follows the sessions in the workspace. */
@@ -78,6 +93,7 @@ export interface Boot {
 
 export const api = {
   boot: () => invoke<Boot>("boot"),
+  subagentLog: (id: string, agent: string) => invoke<AgentLine[]>("subagent_log", { id, agent }),
   attach: (id: string, onText: (text: string) => void) => {
     const output = new Channel<string>();
     output.onmessage = onText;
@@ -122,6 +138,14 @@ export const api = {
   chatLog: (chat: string) => invoke<Msg[]>("chat_log", { chat }),
   chatSay: (chat: string, text: string) => invoke<void>("chat_say", { chat, text }),
   renameChat: (chat: string, name: string) => invoke<void>("rename_chat", { chat, name }),
+  officeReply: (v: View, text: string) =>
+    invoke<void>("office_reply", { id: v.id, since: v.since, status: v.status, note: v.note, text }),
+  officeUsage: (id: string) =>
+    invoke<{ input: number; output: number; read: number; created: number; dollars: number | null; partial: boolean } | null>("office_usage", { id }),
+  onOfficeActivity: (f: (id: string, label: string) => void) =>
+    listen<[string, string]>("office_activity", (e) => f(...e.payload)),
+  onOfficeCue: (f: (id: string, cue: OfficeCue) => void) =>
+    listen<[string, OfficeCue]>("office_cue", (e) => f(...e.payload)),
   onChatMessage: (f: (msg: Msg) => void) => listen<Msg>("chat_message", (e) => f(e.payload)),
   onChats: (f: (chats: Chat[]) => void) => listen<Chat[]>("chats_changed", (e) => f(e.payload)),
   onSessions: (f: (views: View[]) => void) => listen<View[]>("sessions_changed", (e) => f(e.payload)),

@@ -30,6 +30,7 @@ const div = (cls: string) => {
 };
 
 const running = (v: View) => !["shell", "asleep", "exited"].includes(v.status);
+const compactAction = { restart: "↻", update: "↑", fork: "⑂", diff: "±" };
 
 function header(el: HTMLElement, v: View | undefined, shell: string) {
   el.className = v ? `ph s-${v.status}` : "ph";
@@ -41,10 +42,12 @@ function header(el: HTMLElement, v: View | undefined, shell: string) {
   what.textContent = v ? (running(v) ? "claude" : shell) : "";
   el.replaceChildren(div("dot"), name, what);
   if (!v) return;
-  const button = (label: string, title: string, act: (id: string) => void, cls = "") => {
+  const button = (label: keyof typeof compactAction, title: string, act: (id: string) => void, cls = "") => {
     const b = document.createElement("button");
     b.className = `hbtn ${cls}`;
     b.textContent = label;
+    b.dataset.compact = compactAction[label];
+    b.setAttribute("aria-label", label);
     b.title = title;
     b.onmousedown = (e) => e.stopPropagation(); // a click, not the start of a header drag
     b.onclick = () => act(v.id);

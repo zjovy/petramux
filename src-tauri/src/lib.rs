@@ -6,6 +6,7 @@ pub mod engine;
 pub mod git;
 pub mod host;
 pub mod integration;
+mod office;
 pub mod opener;
 pub mod outputs;
 pub mod past;
@@ -15,6 +16,7 @@ pub mod pty;
 pub mod shellenv;
 pub mod sock;
 pub mod state;
+pub mod subagents;
 pub mod theme;
 pub mod update;
 
