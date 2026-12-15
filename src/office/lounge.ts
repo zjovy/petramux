@@ -1,5 +1,6 @@
 import { api, type View } from "../api";
 import { seated, walkSheet, direction, type Look } from "./art";
+import { walkFrame } from "./motion";
 import { canReply, samePrompt } from "./reply";
 import { sprite } from "./layout";
 
@@ -18,6 +19,7 @@ type Visit = {
   start: number;
   manual: boolean;
   idleSince?: number;
+  motion?: number;
 };
 
 // A visit is only a visual effect. The only message path is the explicit desk drop below.
@@ -196,7 +198,16 @@ export function lounge(
         { canvas, sofa } = v;
       const target = sofa.getBoundingClientRect();
       const elapsed = performance.now() - v.start;
-      const motion = quiet() ? 0 : 1500;
+      const home = seat.querySelector(".sprite")!.getBoundingClientRect();
+      const size = Math.round(Math.min(78, target.width * 0.51));
+      const fromX = home.left + home.width / 2,
+        fromY = home.bottom - size * 0.42;
+      const toX = target.left + target.width / 2,
+        toY = target.top + target.height * 0.43;
+      const length = Math.hypot(toX - fromX, toY - fromY);
+      // A stroll at about 55px a second, never a dash or a crawl.
+      v.motion ??= Math.max(900, Math.min(3500, (length / 55) * 1000));
+      const motion = quiet() ? 0 : v.motion;
       const rest = v.manual ? 30000 : 12000;
       if (
         !current ||
@@ -213,15 +224,10 @@ export function lounge(
       }
       // Give the submitted request a moment to enter Claude’s work queue.
       if (v.manual && elapsed > 2000 && current.status === "idle") v.idleSince = current.since;
-      const home = seat.querySelector(".sprite")!.getBoundingClientRect();
-      const size = Math.round(Math.min(78, target.width * 0.51));
-      const fromX = home.left + home.width / 2,
-        fromY = home.bottom - size * 0.42;
-      const toX = target.left + target.width / 2,
-        toY = target.top + target.height * 0.43;
       const sitting = motion === 0 || (elapsed >= motion && elapsed < motion + rest);
       const back = elapsed >= motion + rest;
-      const progress = sitting ? 1 : back ? 1 - (elapsed - rest - motion) / motion : elapsed / motion;
+      const linear = sitting ? 1 : back ? 1 - (elapsed - rest - motion) / motion : elapsed / motion;
+      const progress = linear * linear * (3 - 2 * linear);
       const x = fromX + (toX - fromX) * progress,
         y = fromY + (toY - fromY) * progress;
       canvas.style.width = canvas.style.height = size + "px";
@@ -233,7 +239,8 @@ export function lounge(
       else {
         const d = direction(toX - fromX, toY - fromY);
         c.clearRect(0, 0, 40, 40);
-        c.drawImage(v.sheet, (t % 4) * 40, ((d + (back ? 4 : 0)) % 8) * 40, 40, 40, 0, 0, 40, 40);
+        const pose = walkFrame((back ? 1 - progress : progress) * length, size * 0.22);
+        c.drawImage(v.sheet, pose * 40, ((d + (back ? 4 : 0)) % 8) * 40, 40, 40, 0, 0, 40, 40);
       }
     }
   }
@@ -241,6 +248,14 @@ export function lounge(
     paint,
     idle,
     has: (seat: HTMLElement) => visits.has(seat),
+    /** Someone is on the way to or from a sofa, so they need every frame, not the 145ms tick. */
+    walking: () =>
+      [...visits.values()].some((v) => {
+        const elapsed = performance.now() - v.start,
+          motion = v.motion ?? 1500,
+          rest = v.manual ? 30000 : 12000;
+        return !quiet() && (elapsed < motion || elapsed >= motion + rest);
+      }),
     end,
     reset() {
       clearDrag();

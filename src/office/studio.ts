@@ -1,9 +1,11 @@
 import type { Chat, Msg, OfficeCue, View } from "../api";
 import { attention } from "./attention";
-import { lightAt, materials, station, direction, drink, personality, walkSheet, type Look, type Action } from "./art";
+import { lightAt, materials, station, drink, personality, walkSheet, type Look, type Action } from "./art";
 import { customize, type Actions } from "./controls";
 import { backdrop, flooring } from "./scenery";
 import { furnish } from "./interior";
+import { createMover } from "./motion";
+import { play } from "./play";
 import { furniture } from "./props";
 import { finishTurn, preferences } from "./preferences";
 import { replies } from "./reply";
@@ -39,10 +41,14 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
   const looks = new WeakMap<HTMLElement, Look>();
   const cues = new Map<string, OfficeCue>();
   const expiry = new Map<string, number>();
-  const walkers = new Map<
-    HTMLElement,
-    { canvas: HTMLCanvasElement; sheet: HTMLCanvasElement; x: number; y: number; dir: number; idleVisit: boolean }
-  >();
+  const mover = createMover(panel);
+  // Who is out on a trip, and whether that trip is an idle visit (cut short when work arrives).
+  const walkers = new Map<HTMLElement, { idleVisit: boolean }>();
+  function release(seat: HTMLElement) {
+    mover.stop(seat);
+    walkers.delete(seat);
+    games.end(seat);
+  }
   const items = new Map<string, HTMLButtonElement>();
   let views: View[] = [],
     selected = "",
@@ -52,12 +58,21 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
     (id) => views.find((v) => v.id === id),
     (seat) => looks.get(seat),
     quiet,
-    (seat) => {
-      walkers.get(seat)?.canvas.remove();
-      walkers.delete(seat);
-    },
+    release,
     paint,
   );
+  const games = play(panel, mover, {
+    lookup: (id) => views.find((v) => v.id === id),
+    seatFor: (id) => seatFor(id),
+    look: (seat) => looks.get(seat),
+    busy: (seat) => walkers.has(seat) || breaks.has(seat),
+    say: (el, text, duration) => say(el, text, duration),
+  });
+  mover.onFrame(() => {
+    if (!visible() || !breaks.walking()) return false;
+    breaks.paint(tick);
+    return true;
+  });
   const composer = replies(panel, actions, (id) => views.find((v) => v.id === id));
   const queue = attention(panel, actions.select, status);
   panel.addEventListener(
@@ -156,7 +171,9 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
   room.addEventListener("scroll", () => {
     bubble.hidden = true;
     hover = undefined;
+    // Walkers are drawn above the room, so a scroll would leave them over the loft. Send everyone home.
     cancelWalks();
+    games.clear();
   });
   function edit(id: string) {
     const v = views.find((v) => v.id === id),
@@ -210,61 +227,57 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
     });
   }
   function cancelWalks() {
-    for (const { canvas } of walkers.values()) canvas.remove();
+    for (const seat of walkers.keys()) mover.stop(seat);
     walkers.clear();
     panel.querySelectorAll(".letter").forEach((el) => el.remove());
   }
   function travel(seat: HTMLElement, target: HTMLElement, kind: "coffee" | "arrive" | "report" | "visit" | "mail") {
-    if (!visible() || quiet() || mini() || !target.offsetWidth || walkers.has(seat) || breaks.has(seat)) return;
+    if (!visible() || quiet() || mini() || !target.offsetWidth || walkers.has(seat) || breaks.has(seat) || games.has(seat))
+      return;
     const bounds = panel.getBoundingClientRect();
-    const start = seat.querySelector(".sprite")!.getBoundingClientRect(),
-      end = target.getBoundingClientRect();
+    const start = seat.querySelector(".sprite")!.getBoundingClientRect();
     if (!start.width || start.bottom < bounds.top || start.top > bounds.bottom) return;
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 40;
     canvas.className = "walker";
     const look = looks.get(seat)!;
-    const actor = {
-      canvas,
-      sheet: walkSheet(look, kind === "report" || kind === "mail" ? kind : null),
-      x: start.left,
-      y: start.top,
-      dir: 0,
-      idleVisit: kind === "visit",
-    };
-    walkers.set(seat, actor);
-    panel.append(canvas);
     const size = Math.max(36, Math.min(66, start.width * 0.42));
-    canvas.style.width = canvas.style.height = size + "px";
-    const x = start.left + start.width / 2 - bounds.left - size / 2,
-      y = start.bottom - bounds.top - size;
-    const toX = end.left + end.width / 2 - bounds.left - size / 2,
-      toY = end.bottom - bounds.top - size / 2;
-    const pos = (a: number, b: number) => ({ transform: "translate(" + a + "px," + b + "px)" });
-    const home = pos(x, y),
-      away = pos(toX, toY),
-      door = pos(-size, y),
-      aisle = pos(x < bounds.width / 2 ? 0 : bounds.width - size, y),
-      hall = pos(x < bounds.width / 2 ? 0 : bounds.width - size, toY);
-    const frames =
-      kind === "arrive"
-        ? [door, home]
-        : kind === "mail"
-          ? [home, away, away, home]
-          : kind === "report"
-            ? [home, away]
-            : [home, aisle, hall, away, away, hall, aisle, home];
-    const duration =
-      (kind === "mail" ? 2400 : kind === "coffee" || kind === "visit" ? 4400 : 780) * [1, 0.87, 1.05][personality(look)];
-    if (kind === "coffee" || kind === "mail")
-      window.setTimeout(() => {
-        if (canvas.isConnected) actor.sheet = walkSheet(look, kind === "mail" ? null : "coffee");
-      }, duration / 2);
-    const anim = canvas.animate(frames, { duration, easing: "steps(" + Math.round(duration / 35) + ")" });
-    anim.onfinish = () => {
-      canvas.remove();
-      if (walkers.get(seat) === actor) walkers.delete(seat);
+    const pace = 62 * [1, 0.87, 1.12][personality(look)] * (size / 50);
+    // Feet positions relative to the panel, read again every frame.
+    const feet = (el: Element, below = 0) => {
+      const r = el.getBoundingClientRect(),
+        b = panel.getBoundingClientRect();
+      return { x: r.left + r.width / 2 - b.left, y: r.bottom - b.top + below };
     };
+    const desk = () => feet(seat.querySelector(".sprite")!);
+    const front = () => feet(seat.querySelector(".sprite")!, size * 0.18);
+    const spot = () => feet(target, size * 0.5);
+    const done = () => {
+      if (walkers.get(seat) === actor) release(seat);
+    };
+    const actor = { idleVisit: kind === "visit" };
+    walkers.set(seat, actor);
+    const walk = (route: () => { x: number; y: number }[], sheet: HTMLCanvasElement, onArrive: () => void) =>
+      mover.go(seat, { canvas, sheet, size, speed: pace, route, onArrive });
+    const home = (sheet: HTMLCanvasElement) => walk(() => [front(), desk()], sheet, done);
+    const sheet = walkSheet(look, kind === "report" || kind === "mail" ? kind : null);
+    if (kind === "arrive") {
+      const d = desk();
+      mover.go(seat, { canvas, sheet, size, speed: pace, route: () => [desk()], onArrive: done }, { x: -size, y: d.y });
+    } else if (kind === "report") walk(() => [front(), spot()], sheet, done);
+    else {
+      // Out to the target, a short pause there, then home. Coffee comes back in hand.
+      walk(() => [front(), spot()], sheet, () =>
+        window.setTimeout(
+          () => {
+            if (walkers.get(seat) !== actor) return;
+            if (kind === "coffee") brewUntil = Date.now() + 1200;
+            home(kind === "coffee" ? walkSheet(look, "coffee") : walkSheet(look, null));
+          },
+          kind === "coffee" ? 1300 : kind === "mail" ? 500 : 900,
+        ),
+      );
+    }
     paint();
   }
   function coffee(id: string, manual = false) {
@@ -308,7 +321,7 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
     letter.className = "letter";
     letter.textContent = "✉";
     panel.append(letter);
-    letter.animate([point(source), point(seatFor(dest.id)!)], { duration: 1050, easing: "steps(26)" }).onfinish = () =>
+    letter.animate([point(source), point(seatFor(dest.id)!)], { duration: 1050, easing: "cubic-bezier(.45,0,.3,1)" }).onfinish = () =>
       letter.remove();
   }
 
@@ -391,19 +404,7 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
         );
     }
     breaks.paint(t);
-    for (const [seat, actor] of walkers) {
-      if (!actor.canvas.isConnected) {
-        walkers.delete(seat);
-        continue;
-      }
-      const r = actor.canvas.getBoundingClientRect();
-      if (r.x !== actor.x || r.y !== actor.y) actor.dir = direction(r.x - actor.x, r.y - actor.y);
-      actor.x = r.x;
-      actor.y = r.y;
-      const ctx = actor.canvas.getContext("2d")!;
-      ctx.clearRect(0, 0, 40, 40);
-      ctx.drawImage(actor.sheet, (t % 4) * 40, actor.dir * 40, 40, 40, 0, 0, 40, 40);
-    }
+    if (breaks.walking()) mover.wake();
     const bounds = room.getBoundingClientRect();
     for (const seat of room.querySelectorAll<HTMLElement>(".desk")) {
       const r = seat.getBoundingClientRect();
@@ -413,7 +414,7 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
       const cue = seatFor(id) === seat ? cues.get(id) : undefined;
       let action = seat.dataset.action as Action;
       if (cue && cue !== "finished" && (action === "working" || cue === "merged")) action = cue;
-      if (walkers.has(seat) || breaks.has(seat)) action = "away";
+      if (walkers.has(seat) || breaks.has(seat) || games.has(seat)) action = "away";
       seat.classList.toggle("faces-left", look.character === 2 || look.character === 4);
       const canvas = seat.querySelector("canvas")!;
       station(
@@ -432,12 +433,22 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
     clearTimeout(frame);
     if (!visible()) return;
     tick++;
+    // Idle agents wander off to play, and hurry back when work arrives. Never wakes a session.
+    if (mini()) games.clear();
+    else games.tick(views, !quiet() && tick % 28 === 0 && !panel.matches(".composing,.customizing,.break-drag"));
     // Occasionally let one idle agent stretch their legs. Never wake a session.
     if (!quiet() && !mini() && tick % 120 === 0 && !walkers.size && !panel.matches(".composing,.customizing,.break-drag")) {
       const idle = views.filter((v) => {
         const r = seatFor(v.id)?.getBoundingClientRect(),
           b = room.getBoundingClientRect();
-        return v.status === "idle" && Date.now() - v.since > 8000 && r && r.bottom > b.top && r.top < b.bottom;
+        return (
+          v.status === "idle" &&
+          Date.now() - v.since > 8000 &&
+          r &&
+          r.bottom > b.top &&
+          r.top < b.bottom &&
+          !games.has(seatFor(v.id)!)
+        );
       });
       const guest = idle[Math.floor(Math.random() * idle.length)];
       const seat = guest && seatFor(guest.id);
@@ -457,6 +468,7 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
 
     if (!visible() || quiet()) {
       cancelWalks();
+      games.clear();
       bubble.hidden = true;
     }
     if (panel.hidden) {
@@ -563,9 +575,11 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
           (v.status === "needs_you" ||
             v.status === "asleep" ||
             v.status === "exited" ||
-            (walkers.get(seat)?.idleVisit && v.status !== "idle"))
+            (walkers.get(seat)?.idleVisit && v.status !== "idle")) &&
+          walkers.has(seat)
         ) {
-          walkers.get(seat)?.canvas.remove();
+          // Errands end at once. Players at play jog home on their own (see games.tick).
+          mover.stop(seat);
           walkers.delete(seat);
         }
         if (v.status !== "working" && v.status !== "needs_you" && cues.get(v.id) !== "finished") cues.delete(v.id);

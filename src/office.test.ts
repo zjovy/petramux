@@ -1,7 +1,9 @@
 import { openBands, roomColumns } from "./office/interior";
+import { advance, ramp, turn, walkFrame } from "./office/motion";
+import { nextLeg, pickPlays, repCount } from "./office/play";
 import { expect, test } from "bun:test";
 import { direction, lightAt } from "./office/art";
-import { finishTurn, parseOfficePrefs, today } from "./office/preferences";
+import { catalog, finishTurn, parseOfficePrefs, today } from "./office/preferences";
 import { deskOrder, moveDesk, officeSize, officeTables, pose } from "./office";
 import { waiting } from "./office/attention";
 import { acceptsBreak } from "./office/lounge";
@@ -138,7 +140,7 @@ test("furniture slots stay between whole workspaces", () => {
   const plant = { kind: 1, label: "", slot: 0 };
   expect(furnitureSlots([plant, desk, divider, plant])).toEqual([plant, { ...divider, slot: 1 }, { ...plant, slot: 1 }]);
   const p = parseOfficePrefs(
-    JSON.stringify({ columns: 4, decor: [divider, { ...plant, slot: -1 }, { ...plant, kind: 7 }] }),
+    JSON.stringify({ columns: 4, decor: [divider, { ...plant, slot: -1 }, { ...plant, kind: 10 }] }),
   );
   expect(p.decor).toEqual([divider]);
   expect(p.columns).toBe(0);
@@ -222,4 +224,77 @@ test("a crowded floor can use more columns, within the user's preferred layout",
   expect(roomColumns(680, 1)).toBe(1);
   expect(roomColumns(280, 3)).toBe(2);
   expect(roomColumns(110, 0, true)).toBe(1);
+});
+
+test("a walker moves toward its target and never overshoots", () => {
+  const half = advance({ x: 0, y: 0 }, { x: 10, y: 0 }, 50, 0.1);
+  expect(half).toEqual({ pos: { x: 5, y: 0 }, arrived: false });
+  const done = advance({ x: 0, y: 0 }, { x: 3, y: 4 }, 50, 1);
+  expect(done).toEqual({ pos: { x: 3, y: 4 }, arrived: true });
+});
+
+test("walking speeds up from a stop and slows into the next one", () => {
+  expect(ramp(60, 0, 100)).toBe(18);
+  expect(ramp(60, 50, 50)).toBe(60);
+  expect(ramp(60, 100, 0)).toBe(18);
+  expect(ramp(60, 7, 100)).toBeGreaterThan(18);
+  expect(ramp(60, 7, 100)).toBeLessThan(60);
+});
+
+test("feet step in time with the distance covered", () => {
+  expect([0, 9, 10, 19, 20, 30, 40].map((d) => walkFrame(d, 10))).toEqual([0, 0, 1, 1, 2, 3, 0]);
+});
+
+test("a walker keeps facing one way through small wobbles", () => {
+  const deg = (a: number) => [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)] as const;
+  expect(turn(0, ...deg(20))).toBe(0);
+  expect(turn(0, ...deg(45))).toBe(1);
+  expect(turn(6, ...deg(-80))).toBe(6);
+  expect(turn(6, ...deg(180))).toBe(4);
+});
+
+test("the shop's play props survive a reload, unknown furniture does not", () => {
+  const decor = [7, 8, 9, 10].map((kind, slot) => ({ kind, slot, label: "" }));
+  const prefs = parseOfficePrefs(JSON.stringify({ decor }));
+  expect(prefs.decor.map((d) => d.kind)).toEqual([7, 8, 9]);
+  expect(catalog.slice(7)).toEqual(["Water fountain", "Bench press", "Soccer ball"]);
+});
+
+test("idle agents pick a free play spot only after 20 seconds idle", () => {
+  const spots = [{ key: "f", kind: "fountain", capacity: 1, taken: 0 }];
+  const now = 100000;
+  expect(pickPlays([{ id: "a", since: now - 19000 }], spots, 0, now, () => 0)).toEqual([]);
+  expect(pickPlays([{ id: "a", since: now - 21000 }], spots, 0, now, () => 0)).toEqual([{ id: "a", spot: "f" }]);
+});
+
+test("no more than three agents play at once, and spots hold their capacity", () => {
+  const now = 100000,
+    idle = ["a", "b", "c", "d"].map((id) => ({ id, since: 0 }));
+  const spots = [
+    { key: "ball", kind: "ball", capacity: 2, taken: 1 },
+    { key: "bench", kind: "bench", capacity: 1, taken: 0 },
+    { key: "f", kind: "fountain", capacity: 1, taken: 0 },
+  ];
+  const picks = pickPlays(idle, spots, 1, now, () => 0);
+  expect(picks.length).toBe(2);
+  expect(picks.filter((p) => p.spot === "ball").length).toBeLessThanOrEqual(1);
+  expect(pickPlays(idle, spots, 3, now, () => 0)).toEqual([]);
+  // Unlucky rolls leave everyone at their desks.
+  expect(pickPlays(idle, spots, 0, now, () => 0.99)).toEqual([]);
+});
+
+test("a player heads home when play time is up or work arrives", () => {
+  expect(nextLeg("out", true, 0, 8000)).toBe("out");
+  expect(nextLeg("out", false, 0, 8000)).toBe("back");
+  expect(nextLeg("play", true, 7999, 8000)).toBe("play");
+  expect(nextLeg("play", true, 8000, 8000)).toBe("back");
+  expect(nextLeg("play", false, 100, 8000)).toBe("back");
+  expect(nextLeg("back", true, 0, 8000)).toBe("back");
+});
+
+test("bench reps count from when the player lay down, not from page load", () => {
+  expect(repCount(0)).toBe(0);
+  expect(repCount(2319)).toBe(0);
+  expect(repCount(2320)).toBe(1);
+  expect(repCount(10 * 2320)).toBe(10);
 });

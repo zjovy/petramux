@@ -1,7 +1,18 @@
 import type { Look } from "./art";
 
 export const furnitureOrder = ["coffee", "plant", "cat"];
-export const catalog = ["Sofa", "Planter", "Activity monitor", "Room divider", "Seasonal tree", "Aquarium", "Open floor"];
+export const catalog = [
+  "Sofa",
+  "Planter",
+  "Activity monitor",
+  "Room divider",
+  "Seasonal tree",
+  "Aquarium",
+  "Open floor",
+  "Water fountain",
+  "Bench press",
+  "Soccer ball",
+];
 export type Decoration = { kind: number; slot: number; label: string };
 export interface Preferences {
   decor: Decoration[];

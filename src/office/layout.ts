@@ -1,10 +1,12 @@
-import { paint, themes, lightAt, weather, lighting } from "./art";
+import { paint, themes, lightAt, weather, lighting, fountain, benchPress, soccerBall, type Play } from "./art";
 import { catalog, type Decoration, type Preferences } from "./preferences";
 import { backdrop } from "./scenery";
 import { text, button, choices } from "./controls";
 
 type Tile = Decoration & { ids?: string[] };
-const prices = [0, 0, 0, 0, 2, 5, 0];
+const prices = [0, 0, 0, 0, 2, 5, 0, 3, 3, 3];
+/** Shop items idle characters can play with, by catalog kind. */
+export const plays: Record<number, Play> = { 7: "fountain", 8: "bench", 9: "ball" };
 export function furnitureSlots(plan: Tile[]) {
   let slot = 0;
   return plan.flatMap((item) => {
@@ -22,6 +24,19 @@ function draw(el: HTMLCanvasElement, kind: number, t: number) {
   const dark = "#2a1f3d",
     jade = "#73c998",
     cream = "#ffedb6";
+  if (kind >= 7) {
+    // Fountain and bench stand on the tile. The ball itself is the play spot's own canvas.
+    if (kind === 7) fountain(c, 48, 52, t);
+    else if (kind === 8) benchPress(c, 50, 50);
+    else {
+      oval(48, 50, 30, 3, "#24183140");
+      for (const x of [22, 72]) r(x, 18, 3, 32, "#f2efe6");
+      r(22, 18, 53, 3, "#f2efe6");
+      for (let x = 26; x < 72; x += 5) r(x, 21, 1, 27, "#f2efe655");
+      for (let y = 25; y < 48; y += 5) r(25, y, 47, 1, "#f2efe655");
+    }
+    return;
+  }
   oval(48, 49, 34, 5, "#24183162");
   if (kind === 0) {
     for (const x of [21, 68]) box(x, 43, 7, 8, "#885249");
@@ -180,6 +195,7 @@ export function layout(
         const canvas = sprite(kind);
         el.append(canvas);
         if (kind === 0) text(el, "span", "").className = "sofa-place";
+        if (plays[kind]) playSpot(el, plays[kind]);
         if (kind === 4 || kind === 5) animated.push(canvas);
         if (kind === 2) {
           screens.push(text(el, "span", activity.name));
@@ -245,7 +261,7 @@ export function layout(
   const palette = text(floor, "div", "");
   palette.className = "furniture-picker";
   const choicesByKind = catalog.map((name, kind) => {
-    const b = button(palette, ["Sofa", "Plant", "Monitor", "Divider", "Tree", "Fish", "Space"][kind], () => add(kind));
+    const b = button(palette, ["Sofa", "Plant", "Monitor", "Divider", "Tree", "Fish", "Space", "Fountain", "Bench", "Ball"][kind], () => add(kind));
     b.title = name + (prices[kind] ? " · " + prices[kind] + " coins" : "");
     b.setAttribute("aria-label", "Add " + name);
     if (kind === 3 || kind === 6) {
@@ -529,4 +545,19 @@ export function layout(
       for (const c of animated) draw(c, c.parentElement!.classList.contains("decor-5") ? 5 : 4, t);
     },
   };
+}
+
+/** Where an idle character plays: the element's box is the prop's footprint on the floor. */
+export function playSpot(parent: HTMLElement, kind: Play) {
+  const spot = document.createElement("span");
+  spot.className = "play-spot";
+  spot.dataset.play = kind;
+  if (kind === "ball") {
+    const ball = document.createElement("canvas");
+    ball.width = ball.height = 9;
+    soccerBall(ball.getContext("2d")!, 4, 9);
+    spot.append(ball);
+  }
+  parent.append(spot);
+  return spot;
 }

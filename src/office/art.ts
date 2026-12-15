@@ -417,3 +417,82 @@ export function seated(c: Pen, look: Look, t: number) {
     r(31, y + 4, 5, 1, light);
   }
 }
+
+export type Play = "fountain" | "bench" | "ball";
+const steel = "#6d6a7f",
+  plate = "#3b3350";
+
+/** A drinking fountain standing on the floor at (x, y). */
+export function fountain(c: Pen, x: number, y: number, t = 0) {
+  const { r, box, oval } = paint(c);
+  oval(x, y, 9, 2, "#22192e60");
+  box(x - 5, y - 22, 10, 22, "#a7a3b8");
+  r(x - 4, y - 21, 3, 20, "#d5d1df");
+  box(x - 10, y - 28, 20, 7, "#c9c5d4");
+  r(x - 8, y - 27, 16, 2, "#7fc6e3");
+  r(x + 3, y - 31, 3, 3, steel);
+  if (t % 6 < 3) r(x + 1, y - 33, 2, 1, "#bfeaf6");
+}
+
+/** A padded bench on a gym mat, an empty rack at its head end, plates on a stand at its foot. */
+export function benchPress(c: Pen, x: number, y: number) {
+  const { r, box, oval } = paint(c);
+  r(x - 28, y - 4, 58, 5, "#2b2436");
+  r(x - 27, y - 3, 56, 1, "#3d3449");
+  for (const lx of [-15, 10]) box(x + lx, y - 11, 4, 9, "#9b98ad");
+  box(x - 20, y - 17, 36, 8, "#b84a63");
+  r(x - 18, y - 16, 32, 2, "#ef7d8f");
+  for (const ux of [-24, -19]) box(x + ux, y - 33, 3, 31, "#9b98ad");
+  for (const ux of [-27, -16]) r(x + ux, y - 27, 4, 2, "#c9c6d6");
+  box(x + 21, y - 15, 2, 13, "#9b98ad");
+  for (const py of [-14, -8]) {
+    oval(x + 22, y + py, 5, 3, "#2e2a3d");
+    r(x + 18, y + py - 1, 8, 1, "#6b6585");
+  }
+}
+
+/** A soccer ball resting with its bottom at (x, y). */
+export function soccerBall(c: Pen, x: number, y: number, spin = 0) {
+  const { r, oval } = paint(c);
+  oval(x, y - 4, 4, 4, ink);
+  oval(x, y - 4, 3, 3, "#f5f2ea");
+  const shift = spin % 2;
+  r(x - 1 + shift, y - 5, 2, 2, ink);
+  for (const [dx, dy] of [
+    [-3, -7],
+    [2, -7],
+    [-3, -2],
+    [2, -2],
+  ])
+    if ((dx + dy + spin) % 2 === 0) r(x + dx, y + dy, 1, 1, ink);
+}
+
+/** A character at play in a 40×40 canvas. Fountain and ball poses reuse the walk sheet, so outfits match. */
+export function playing(c: Pen, look: Look, kind: Play, t: number, sheet: HTMLCanvasElement, facing = 0) {
+  const { r, box, oval } = paint(c);
+  c.clearRect(0, 0, 40, 40);
+  if (kind === "bench") {
+    // Lying on the bench, head toward the rack, pressing the bar.
+    const lift = [3, 5, 7, 9, 9, 7, 5, 3][Math.floor(t / 2) % 8];
+    oval(20, 34, 15, 2, "#22192e40");
+    c.save();
+    c.translate(12, 27);
+    c.rotate(-Math.PI / 2);
+    for (const side of [-1, 1]) box(side * 3 - 3, 14, 6, 12, "#4f3856");
+    box(-7, 4, 14, 11, shirts[look.shirt]);
+    for (const side of [-1, 1]) box(6, side * 4 + 3, lift + 1, 4, "#ffd29e");
+    r(6 + lift, -9, 2, 23, steel);
+    for (const side of [-1, 1]) oval(7 + lift, 5 + side * 12, 2, 3, plate);
+    head(c, look, t % 40 > 36, 0);
+    c.restore();
+    return;
+  }
+  // Fountain: lean in for a sip now and then. Ball: light footwork on the spot.
+  const sip = kind === "fountain" && t % 24 > 12;
+  const pose = kind === "ball" ? Math.floor(t / 2) % 4 : 1;
+  c.drawImage(sheet, pose * 40, facing * 40, 40, 40, 0, sip ? 1 : 0, 40, 40);
+  if (sip) {
+    const front = facing === 0 ? 31 : 6;
+    for (let i = 0; i < 3; i++) r(front + (facing === 0 ? -i : i), 13 + i, 1, 1, "#9fdcf2");
+  }
+}

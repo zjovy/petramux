@@ -1,4 +1,5 @@
-import { materials, paint } from "./art";
+import { materials, paint, benchPress, type Play } from "./art";
+import { playSpot } from "./layout";
 
 type Pen = CanvasRenderingContext2D;
 const ink = "#261c37",
@@ -417,7 +418,20 @@ function dress(c: Pen, theme: number, tiles: Bounds[], custom: boolean) {
     r(x, i, 3, 1, petals + "95");
     r(x + 1, i + 1, 1, 1, petals + "bd");
   }
-  const hits: { x: number; y: number; w: number; h: number; sofa?: boolean }[] = [];
+  const hits: { x: number; y: number; w: number; h: number; sofa?: boolean; play?: Play }[] = [];
+  // Every water cooler doubles as a drinking fountain for idle agents.
+  function cooler(x: number, y: number) {
+    art.cooler(x, y);
+    hits.push({ x: x - 9, y: y - 26, w: 19, h: 26, play: "fountain" });
+  }
+  function bench(x: number, y: number) {
+    benchPress(c, x, y);
+    hits.push({ x: x - 20, y: y - 17, w: 36, h: 17, play: "bench" });
+  }
+  // The ball is the play spot's own canvas, so it can leave the floor when someone juggles it.
+  function ball(x: number, y: number) {
+    hits.push({ x: x - 4, y: y - 9, w: 9, h: 9, play: "ball" });
+  }
   function couch(x: number, y: number) {
     art.couch(x, y);
     hits.push({ x: x - 41, y: y - 40, w: 83, h: 40, sofa: true });
@@ -431,14 +445,14 @@ function dress(c: Pen, theme: number, tiles: Bounds[], custom: boolean) {
     if (w >= 220) {
       art.library(middle - 77, y);
       projectBoard(middle - 3, y);
-      art.cooler(middle + 55, y);
+      cooler(middle + 55, y);
       art.printer(middle + 88, y);
     } else if (w >= 157) {
       art.library(middle - 46, y);
       projectBoard(middle + 34, y);
     } else if (w >= 121) {
       projectBoard(middle - 20, y);
-      art.cooler(middle + 38, y);
+      cooler(middle + 38, y);
     } else projectBoard(middle, y);
     if (w > 278) {
       art.fern(20, y);
@@ -482,6 +496,13 @@ function dress(c: Pen, theme: number, tiles: Bounds[], custom: boolean) {
     projectBoard(middle, top - 5);
   } else if (top >= 66) workroom(Math.min(top - 5, header + 28));
   else if (top >= 39) lowStorage(Math.min(top - 4, header + 14));
+  if (bottomGap >= 130) {
+    const y = bottom + 40;
+    if (w >= 150) {
+      bench(middle - 40, y);
+      ball(middle + 42, y - 2);
+    } else ball(middle, y - 2);
+  } else if (bottomGap >= 74 && middle - 125 >= 8) ball(middle - 125, bottom + bottomGap - 10);
   if (bottomGap >= 74) lounge(bottom + Math.min(bottomGap - 4, Math.floor(bottomGap / 2) + 34));
   else if (bottomGap >= 46) {
     const y = h - Math.max(4, Math.floor((bottomGap - 40) / 2));
@@ -517,7 +538,7 @@ function dress(c: Pen, theme: number, tiles: Bounds[], custom: boolean) {
           art.drawers(a - 18, y + 18, 40);
           art.books(a - 34, y - 3, 7);
           if (hasCooler) art.files(a + 16, y + 15);
-          else art.cooler(a + 16, y + 18);
+          else cooler(a + 16, y + 18);
           art.fern(a + 38, y + 21);
         } else {
           art.rug(a - 42, y, 84, 21);
@@ -529,13 +550,16 @@ function dress(c: Pen, theme: number, tiles: Bounds[], custom: boolean) {
 
       const kind = (i + side * 4) % 8;
       if (kind === 0 || kind === 7) art.plant(x, y + 16);
-      if (kind === 1) art.files(x, y + 16);
+      if (kind === 1) {
+        if (space >= 50) bench(side ? w - 25 : 25, y + 18);
+        else art.files(x, y + 16);
+      }
       if (kind === 5) art.lamp(side ? Math.min(x, w - 13) : Math.max(x, 13), y + 24);
       if (kind === 2) art.fern(x, y + 17);
-      if (kind === 6) art.fan(x, y + 21);
+      if (kind === 6) ball(x, y + 20);
       if (kind === 3 || kind === 4) {
         if (hasCooler || kind === 3) art.fan(x, y + 21);
-        else art.cooler(x, y + 20);
+        else cooler(x, y + 20);
       }
     }
   });
@@ -589,6 +613,7 @@ export function furnish(panel: HTMLElement, room: HTMLElement) {
   const viewport = panel.querySelector<HTMLElement>(".room-scroll")!;
   const canvas = panel.querySelector<HTMLCanvasElement>(".interior > canvas")!;
   const sofas: HTMLElement[] = [];
+  const spots: HTMLElement[] = [];
   const zone = document.createElement("button");
   zone.title = "View session activity";
   zone.setAttribute("aria-label", zone.title);
@@ -604,6 +629,7 @@ export function furnish(panel: HTMLElement, room: HTMLElement) {
     animate = undefined;
     zone.hidden = true;
     for (const sofa of sofas) sofa.hidden = true;
+    for (const spot of spots) spot.hidden = true;
     const bounds = room.getBoundingClientRect();
     if (bounds.width < 175 || !bounds.height || room.dataset.furnished === "false") {
       canvas.hidden = true;
@@ -634,8 +660,22 @@ export function furnish(panel: HTMLElement, room: HTMLElement) {
     const { hits, spin } = dress(canvas.getContext("2d")!, theme, tiles, !!room.querySelector(".decoration"));
     spin(0);
     animate = spin;
-    let i = 0;
+    let i = 0,
+      j = 0;
     for (const hit of hits) {
+      if (hit.play) {
+        if (spots[j]?.dataset.play !== hit.play) {
+          spots[j]?.remove();
+          spots[j] = playSpot(canvas.parentElement!, hit.play);
+        }
+        const spot = spots[j++];
+        spot.hidden = false;
+        spot.style.left = hit.x * scale + "px";
+        spot.style.top = hit.y * scale + "px";
+        spot.style.width = hit.w * scale + "px";
+        spot.style.height = hit.h * scale + "px";
+        continue;
+      }
       if (hit.sofa && !sofas[i]) {
         const sofa = document.createElement("div");
         sofa.className = "sofa-place";

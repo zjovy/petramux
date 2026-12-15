@@ -125,3 +125,12 @@
 }
 #office.break-drag .speech { display:none; }
 .lounge-guest.seated { pointer-events:auto; cursor:pointer; }
+/* Play spots mark a prop's footprint. The ball spot shows the resting ball until someone picks it up. */
+.play-spot { position:absolute; pointer-events:none; }
+.decor-7 > .play-spot { inset:43% 40% 10%; }
+.decor-8 > .play-spot { inset:57% 31% 14%; }
+.decor-9 > .play-spot { inset:70% 44% 12%; }
+.play-spot > canvas { width:100%; height:100%; display:block; image-rendering:pixelated; }
+.play-spot.in-play > canvas { visibility:hidden; }
+.player { pointer-events:auto; cursor:pointer; }
+.play-ball { position:absolute; top:0; left:0; z-index:5; pointer-events:none; image-rendering:pixelated; }

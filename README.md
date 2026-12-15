@@ -38,11 +38,18 @@ updates.
   my next message.” A temporary sofa appears during the drag if there’s no free sofa
   in view. Claude decides when to stop. Clicking the desk brings the character back
   and opens the terminal, where you can ask Claude to resume.
+- **Idle play.** After 20 seconds idle, a character may wander off to sip at a water
+  fountain, press the bar on a bench press or juggle a soccer ball. Two at the ball pass
+  it back and forth. Up to three are away at once. When their session starts working or
+  needs you, they jog straight back. Click one at play to open its terminal. Water
+  coolers double as fountains, and **Auto decor** adds a bench and a ball where the
+  floor has room. Play never sends messages, and it stops with **Pause motion**.
 - **Customize.** Preview a theme, lighting and weather in the room, or turn on **Pause
   motion**. Switch to **Layout** to drag furniture and tables around the room. Click
   an item to add it, then use the arrows to move it. **Auto decor** fills gaps around
   your furniture. **Undo** reverses a change, **Done** saves and **Cancel** discards
-  the preview. Each completed turn earns a coin. Removing furniture refunds its cost.
+  the preview. Each completed turn earns a coin. A water fountain, bench press or
+  soccer ball costs 3 coins. Removing furniture refunds its cost.
   Drag the coffee machine, plant and cat to swap their places. Click the machine for
   coffee or the cat for a heart.
 - **Live reactions.** Claude hooks trigger coding, thinking, and test animations. Test
