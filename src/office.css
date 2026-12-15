@@ -28,8 +28,10 @@ body.solo #officebtn { display: none; }
 }
 #office-divider:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 #office .room-scroll { flex: 1; min-height: 0; overflow: auto; background: #754351; }
+/* .interior's grid stretches the room to the floor. No min-height:100% here: it refers back to
+   .interior, and WebKit keeps the old height when the floor shrinks, so the room fits wrongly. */
 #office .room {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 100%;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 4% 6% 5%; align-content: center; row-gap: 14px;
   position:relative; image-rendering:pixelated;
 }
