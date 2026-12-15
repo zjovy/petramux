@@ -1,5 +1,5 @@
 import { openBands, roomColumns } from "./office/interior";
-import { advance, ramp, turn, walkFrame } from "./office/motion";
+import { advance, onFloor, personSize, ramp, turn, walkFrame } from "./office/motion";
 import { nextLeg, pickPlays, repCount } from "./office/play";
 import { expect, test } from "bun:test";
 import { direction, lightAt } from "./office/art";
@@ -297,4 +297,18 @@ test("bench reps count from when the player lay down, not from page load", () =>
   expect(repCount(2319)).toBe(0);
   expect(repCount(2320)).toBe(1);
   expect(repCount(10 * 2320)).toBe(10);
+});
+
+test("people are drawn at the desks' own pixel scale, however big or small the desks get", () => {
+  // A desk sprite is 96 art pixels wide and a person frame 40, so they share one scale.
+  expect(personSize(96)).toBe(40);
+  expect(personSize(48)).toBe(20);
+  expect(personSize(240)).toBe(100);
+});
+
+test("walkers stay on the floor, never up past the window or below it", () => {
+  const floor = { top: 200, bottom: 600 };
+  expect(onFloor({ x: 5, y: -40 }, floor)).toEqual({ x: 5, y: 200 });
+  expect(onFloor({ x: 5, y: 900 }, floor)).toEqual({ x: 5, y: 600 });
+  expect(onFloor({ x: 5, y: 300 }, floor)).toEqual({ x: 5, y: 300 });
 });

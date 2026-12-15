@@ -33,8 +33,9 @@ export function turn(previous: number, dx: number, dy: number) {
 export type Walk = {
   canvas: HTMLCanvasElement;
   sheet: HTMLCanvasElement;
-  /** Drawn size in px. Positions are the walker's feet, relative to the panel. */
-  size: number;
+  /** Drawn size in px, read every frame so it follows the desks when the office resizes.
+      Positions are the walker's feet, relative to the panel. */
+  size: () => number;
   /** Waypoints, read again every frame so scrolling and resizing keep walkers on course. */
   route: () => Point[];
   /** px per second at full stride. */
@@ -44,7 +45,19 @@ export type Walk = {
 type Walker = Walk & { pos: Point; vel: Point; leg: number; traveled: number; dir: number; moving: boolean };
 
 /** Moves walkers every animation frame: ease out of a stop, round the corners, ease into the next stop. */
-export function createMover(panel: HTMLElement) {
+/** A person's drawn size for a desk sprite this wide: the sprite is 96 art pixels across and a
+    person frame 40, so walkers, players and sofa guests match the people sitting at desks. */
+export function personSize(spriteWidth: number) {
+  return (spriteWidth * 40) / 96;
+}
+
+/** Keeps a walker's feet between the top and bottom of the floor. */
+export function onFloor(p: Point, floor: { top: number; bottom: number }): Point {
+  return { x: p.x, y: Math.min(floor.bottom, Math.max(floor.top, p.y)) };
+}
+
+/** `floor` gives the floor's top and bottom relative to the panel; walkers never leave it. */
+export function createMover(panel: HTMLElement, floor: () => { top: number; bottom: number }) {
   const walkers = new Map<HTMLElement, Walker>();
   const listeners = new Set<(now: number) => boolean>();
   let raf = 0,
@@ -59,17 +72,19 @@ export function createMover(panel: HTMLElement) {
     return total;
   }
   function draw(w: Walker) {
-    w.canvas.style.width = w.canvas.style.height = w.size + "px";
+    const size = w.size();
+    w.canvas.style.width = w.canvas.style.height = size + "px";
     w.canvas.style.transform =
-      "translate(" + Math.round(w.pos.x - w.size / 2) + "px," + Math.round(w.pos.y - w.size) + "px)";
+      "translate(" + Math.round(w.pos.x - size / 2) + "px," + Math.round(w.pos.y - size) + "px)";
     const c = w.canvas.getContext("2d")!;
     c.clearRect(0, 0, 40, 40);
     // Pose 1 is the neutral stance in every walk sheet.
-    const pose = w.moving ? walkFrame(w.traveled, w.size * 0.22) : 1;
+    const pose = w.moving ? walkFrame(w.traveled, size * 0.22) : 1;
     c.drawImage(w.sheet, pose * 40, w.dir * 40, 40, 40, 0, 0, 40, 40);
   }
   function step(w: Walker, dt: number) {
-    const points = w.route();
+    const bounds = floor();
+    const points = w.route().map((p) => onFloor(p, bounds));
     const target = points[w.leg];
     if (!target) {
       if (w.moving) {
@@ -94,7 +109,7 @@ export function createMover(panel: HTMLElement) {
       w.vel.x += ((target.x - w.pos.x) / (dist || 1)) * speed * blend - w.vel.x * blend;
       w.vel.y += ((target.y - w.pos.y) / (dist || 1)) * speed * blend - w.vel.y * blend;
       next = { x: w.pos.x + w.vel.x * dt, y: w.pos.y + w.vel.y * dt };
-      if (!final && dist < w.size * 0.3) w.leg++;
+      if (!final && dist < w.size() * 0.3) w.leg++;
     }
     w.dir = turn(w.dir, next.x - w.pos.x, next.y - w.pos.y);
     w.traveled += Math.hypot(next.x - w.pos.x, next.y - w.pos.y);

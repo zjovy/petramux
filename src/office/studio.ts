@@ -4,7 +4,7 @@ import { lightAt, materials, station, drink, personality, walkSheet, type Look, 
 import { customize, type Actions } from "./controls";
 import { backdrop, flooring } from "./scenery";
 import { furnish } from "./interior";
-import { createMover } from "./motion";
+import { createMover, personSize } from "./motion";
 import { play } from "./play";
 import { furniture } from "./props";
 import { finishTurn, preferences } from "./preferences";
@@ -44,7 +44,12 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
   const looks = new WeakMap<HTMLElement, Look>();
   const cues = new Map<string, OfficeCue>();
   const expiry = new Map<string, number>();
-  const mover = createMover(panel);
+  // The floor is the scrolling room below the loft, in panel coordinates.
+  const mover = createMover(panel, () => {
+    const r = room.getBoundingClientRect(),
+      b = panel.getBoundingClientRect();
+    return { top: r.top - b.top, bottom: r.bottom - b.top };
+  });
   // Who is out on a trip, and whether that trip is an idle visit (cut short when work arrives).
   const walkers = new Map<HTMLElement, { idleVisit: boolean }>();
   function release(seat: HTMLElement) {
@@ -237,15 +242,18 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
   function travel(seat: HTMLElement, target: HTMLElement, kind: "coffee" | "arrive" | "report" | "visit" | "mail") {
     if (!visible() || quiet() || mini() || !target.offsetWidth || walkers.has(seat) || breaks.has(seat) || games.has(seat))
       return;
-    const bounds = panel.getBoundingClientRect();
     const start = seat.querySelector(".sprite")!.getBoundingClientRect();
-    if (!start.width || start.bottom < bounds.top || start.top > bounds.bottom) return;
+    // Both ends must be in view: a desk scrolled out of the room would send the walker up past the window.
+    const clip = room.getBoundingClientRect();
+    const inView = (r: DOMRect) => r.top >= clip.top && r.bottom <= clip.bottom;
+    if (!start.width || !inView(start) || (room.contains(target) && !inView(target.getBoundingClientRect()))) return;
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 40;
     canvas.className = "walker";
     const look = looks.get(seat)!;
-    const size = Math.max(36, Math.min(66, start.width * 0.42));
-    const pace = 62 * [1, 0.87, 1.12][personality(look)] * (size / 50);
+    // Follows the desk, so a walker shrinks or grows with the office mid-walk.
+    const size = () => personSize(seat.querySelector(".sprite")!.getBoundingClientRect().width);
+    const pace = 62 * [1, 0.87, 1.12][personality(look)] * (size() / 50);
     // Feet positions relative to the panel, read again every frame.
     const feet = (el: Element, below = 0) => {
       const r = el.getBoundingClientRect(),
@@ -253,8 +261,8 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
       return { x: r.left + r.width / 2 - b.left, y: r.bottom - b.top + below };
     };
     const desk = () => feet(seat.querySelector(".sprite")!);
-    const front = () => feet(seat.querySelector(".sprite")!, size * 0.18);
-    const spot = () => feet(target, size * 0.5);
+    const front = () => feet(seat.querySelector(".sprite")!, size() * 0.18);
+    const spot = () => feet(target, size() * 0.5);
     const done = () => {
       if (walkers.get(seat) === actor) release(seat);
     };
@@ -266,7 +274,7 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
     const sheet = walkSheet(look, kind === "report" || kind === "mail" ? kind : null);
     if (kind === "arrive") {
       const d = desk();
-      mover.go(seat, { canvas, sheet, size, speed: pace, route: () => [desk()], onArrive: done }, { x: -size, y: d.y });
+      mover.go(seat, { canvas, sheet, size, speed: pace, route: () => [desk()], onArrive: done }, { x: -size(), y: d.y });
     } else if (kind === "report") walk(() => [front(), spot()], sheet, done);
     else {
       // Out to the target, a short pause there, then home. Coffee comes back in hand.

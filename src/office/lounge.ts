@@ -1,6 +1,6 @@
 import { api, type View } from "../api";
 import { seated, walkSheet, direction, type Look } from "./art";
-import { walkFrame } from "./motion";
+import { personSize, walkFrame } from "./motion";
 import { canReply, samePrompt } from "./reply";
 import { sprite } from "./layout";
 
@@ -199,7 +199,7 @@ export function lounge(
       const target = sofa.getBoundingClientRect();
       const elapsed = performance.now() - v.start;
       const home = seat.querySelector(".sprite")!.getBoundingClientRect();
-      const size = Math.round(Math.min(78, target.width * 0.51));
+      const size = Math.round(personSize(home.width));
       const fromX = home.left + home.width / 2,
         fromY = home.bottom - size * 0.42;
       const toX = target.left + target.width / 2,

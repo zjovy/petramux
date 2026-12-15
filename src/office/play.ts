@@ -1,6 +1,6 @@
 import type { View } from "../api";
 import { playing, soccerBall, walkSheet, personality, type Look, type Play } from "./art";
-import type { Mover, Point } from "./motion";
+import { personSize, type Mover, type Point } from "./motion";
 
 export type Spot = { key: string; kind: string; capacity: number; taken: number };
 type Leg = "out" | "play" | "back";
@@ -57,7 +57,8 @@ type Game = {
   length: number;
   look: Look;
   sheet: HTMLCanvasElement;
-  size: number;
+  /** Follows the player's desk, so they shrink or grow with the office. */
+  readonly size: number;
   pose: HTMLCanvasElement;
   reps: number;
   /** Where the player was last drawn at play: the walk home starts here, even if the prop is gone. */
@@ -112,7 +113,7 @@ export function play(panel: HTMLElement, mover: Mover, deps: Deps) {
     mover.go(g.seat, {
       canvas: walker(g),
       sheet: g.sheet,
-      size: g.size,
+      size: () => g.size,
       speed: pace(g),
       route: () => [front(g), stand(g)],
       onArrive: () => {
@@ -154,7 +155,7 @@ export function play(panel: HTMLElement, mover: Mover, deps: Deps) {
       {
         canvas: walker(g),
         sheet: g.sheet,
-        size: g.size,
+        size: () => g.size,
         speed: pace(g) * (hurry ? 1.6 : 1),
         route: () => [front(g), desk(g)],
         onArrive: () => end(g.seat),
@@ -288,7 +289,6 @@ export function play(panel: HTMLElement, mover: Mover, deps: Deps) {
           v = deps.lookup(id)!;
         if (!look) continue;
         const kind = spot.dataset.play as Play;
-        const sprite = seat.querySelector(".sprite")!.getBoundingClientRect();
         const pose = document.createElement("canvas");
         pose.width = pose.height = 40;
         pose.className = "walker player";
@@ -308,7 +308,9 @@ export function play(panel: HTMLElement, mover: Mover, deps: Deps) {
           length: 6000 + Math.random() * 8000,
           look,
           sheet: walkSheet(look, null),
-          size: Math.max(36, Math.min(66, sprite.width * 0.42)),
+          get size() {
+            return personSize(seat.querySelector(".sprite")!.getBoundingClientRect().width);
+          },
           pose,
           reps: 0,
         };
