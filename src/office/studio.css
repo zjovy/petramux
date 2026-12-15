@@ -21,23 +21,24 @@
 }
 #office .desk[aria-pressed=true]::before { background: var(--desk-side); border-color: var(--desk-trim); }
 #office.still *, #office.still *::before, #office.still *::after { animation: none !important; }
+/* The loft (window, coffee machine, plant, cat) is capped like the desks are, so a big
+   office does not blow its furniture up. The walls beside it repeat its scene at the same
+   pixel scale, mirrored on the right. */
 .loft {
-  flex: none; position: relative; width: 100%; aspect-ratio: 270 / 96;
-  display:flex; justify-content:space-between; align-items:flex-end; padding:0 9% 4.7%;
+  --loft: min(100cqw, 480px);
+  flex: none; position: relative; width: var(--loft); aspect-ratio: 270 / 96; align-self:center;
+  display:flex; justify-content:space-between; align-items:flex-end;
+  padding:0 calc(var(--loft) * 0.09) calc(var(--loft) * 0.047);
   image-rendering: pixelated;
 }
+.loft::before, .loft::after {
+  content:""; position:absolute; top:0; bottom:0; width:60cqw;
+  background:var(--loft-scene) right / auto 100% repeat-x;
+}
+.loft::before { right:100%; }
+.loft::after { left:100%; transform:scaleX(-1); }
 @container office (min-aspect-ratio: 6/5) {
-  .loft { width:90cqh; padding:0 8.1cqh 4.23cqh; align-self:center; }
-  /* Extend the window with bookshelves when the office is wider than it is tall. */
-  .loft::before, .loft::after {
-    content:""; position:absolute; top:0; bottom:0; width:60cqw;
-    background:
-      repeating-linear-gradient(90deg,#24172a 0 2px,var(--desk-edge) 2px 7px,transparent 7px 90px),
-      repeating-linear-gradient(#261b31 0 4px,#251b3444 4px 10px,transparent 10px 29px,#28192b 29px 31px,var(--desk-top) 31px 33px,var(--desk-side) 33px 37px),
-      repeating-linear-gradient(90deg,#30334a 0 4px,#955441 4px 11px,#c39058 11px 16px,#47334c 16px 18px,#386475 18px 24px,#77516b 24px 31px,#663c42 31px 36px);
-  }
-  .loft::before { right:100%; }
-  .loft::after { left:100%; transform:scaleX(-1); }
+  .loft { --loft: min(90cqh, 480px); }
   #office .room { grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); padding-inline:3%; }
   #office .interior { background-size:435px auto; background-repeat:repeat; }
   #office .office-team { grid-column:span 2; justify-self:center; width:min(100%,380px); }

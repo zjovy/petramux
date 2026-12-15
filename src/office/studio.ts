@@ -33,7 +33,10 @@ export function createStudio(panel: HTMLElement, actions: Actions, reorder: (ids
   const mini = () => panel.clientWidth <= 106;
   const find = (selector: string) => panel.querySelector<HTMLElement>(selector)!;
   const loft = find(".loft");
-  const drawScene = backdrop(loft.querySelector("canvas")!.getContext("2d")!);
+  // The walls beside the capped loft repeat its scene, so a wide office is all windows.
+  const drawScene = backdrop(loft.querySelector("canvas")!.getContext("2d")!, (scene) =>
+    loft.style.setProperty("--loft-scene", "url(" + scene.toDataURL() + ")"),
+  );
   const bubble = find(".speech");
   const room = find(".room-scroll");
   const spinFans = furnish(panel, find(".room"));

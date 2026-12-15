@@ -344,7 +344,8 @@ function corners({ r, box, oval }: Brush, theme: number) {
 }
 
 // Draw the architecture once per lighting change. Animated details never redraw the scenery.
-export function backdrop(target: Pen) {
+/** `onScene` gets the still scene (no weather or flicker) each time the theme or lighting changes. */
+export function backdrop(target: Pen, onScene?: (scene: HTMLCanvasElement) => void) {
   const cache = document.createElement("canvas");
   cache.width = 270;
   cache.height = 96;
@@ -376,6 +377,7 @@ export function backdrop(target: Pen) {
         for (const x of [47, 135, 223]) b.glow(x, 73, 31, theme === 2 ? "#57d7ff42" : "#ffad4c5a");
       }
       previous = key;
+      onScene?.(cache);
     }
     target.drawImage(cache, 0, 0);
     const { r, glow } = front;
